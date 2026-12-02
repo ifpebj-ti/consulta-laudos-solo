@@ -1,32 +1,34 @@
 from datetime import date
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+NumeroFinito = Annotated[float, Field(allow_inf_nan=False, ge=-1e6, le=1e6)]
 
 
 class PontoCalibracaoSchema(BaseModel):
-    x: float
-    y: float
+    x: NumeroFinito
+    y: NumeroFinito
 
 
 class CalibracaoLinearSchema(BaseModel):
-    a: float | None = None
-    b: float | None = None
-    r2: float | None = None
-    pontos: list[PontoCalibracaoSchema] | None = None
+    a: NumeroFinito | None = None
+    b: NumeroFinito | None = None
+    r2: NumeroFinito | None = None
+    pontos: list[PontoCalibracaoSchema] | None = Field(default=None, max_length=50)
 
 
 class CampoComBrancoSchema(BaseModel):
-    medido: float | None = None
-    branco: float | None = 0.0
+    medido: NumeroFinito | None = None
+    branco: NumeroFinito | None = 0.0
 
 
 # Schemas para Rascunho (Parcial/Opcional)
 class QuimicaRascunhoSchema(BaseModel):
-    ph: float | None = None
-    fosforoAbsBruta: float | None = None
-    sodioMgL: float | None = None
-    potassioMgL: float | None = None
+    ph: NumeroFinito | None = None
+    fosforoAbsBruta: NumeroFinito | None = None
+    sodioMgL: NumeroFinito | None = None
+    potassioMgL: NumeroFinito | None = None
     calcio: CampoComBrancoSchema | None = None
     magnesio: CampoComBrancoSchema | None = None
     aluminio: CampoComBrancoSchema | None = None
@@ -34,13 +36,13 @@ class QuimicaRascunhoSchema(BaseModel):
 
 
 class GranulometriaRascunhoSchema(BaseModel):
-    tfsa: float | None = None
-    areiaBecker: float | None = None
-    areiaBeckerVazio: float | None = None
-    argilaBecker: float | None = None
-    argilaBeckerVazio: float | None = None
-    naohBecker: float | None = None
-    naohBeckerVazio: float | None = None
+    tfsa: NumeroFinito | None = None
+    areiaBecker: NumeroFinito | None = None
+    areiaBeckerVazio: NumeroFinito | None = None
+    argilaBecker: NumeroFinito | None = None
+    argilaBeckerVazio: NumeroFinito | None = None
+    naohBecker: NumeroFinito | None = None
+    naohBeckerVazio: NumeroFinito | None = None
 
 
 class RascunhoAnaliseInput(BaseModel):
@@ -52,15 +54,15 @@ class RascunhoAnaliseInput(BaseModel):
 
 # Schemas para Processamento Oficial
 class CampoComBrancoObrigatorio(BaseModel):
-    medido: float
-    branco: float = 0.0
+    medido: NumeroFinito
+    branco: NumeroFinito = 0.0
 
 
 class QuimicaProcessarSchema(BaseModel):
-    ph: float
-    fosforoAbsBruta: float
-    sodioMgL: float
-    potassioMgL: float
+    ph: NumeroFinito
+    fosforoAbsBruta: NumeroFinito
+    sodioMgL: NumeroFinito
+    potassioMgL: NumeroFinito
     calcio: CampoComBrancoObrigatorio
     magnesio: CampoComBrancoObrigatorio
     aluminio: CampoComBrancoObrigatorio
@@ -68,20 +70,20 @@ class QuimicaProcessarSchema(BaseModel):
 
 
 class GranulometriaProcessarSchema(BaseModel):
-    tfsa: float
-    areiaBecker: float
-    areiaBeckerVazio: float
-    argilaBecker: float
-    argilaBeckerVazio: float
-    naohBecker: float
-    naohBeckerVazio: float
+    tfsa: NumeroFinito
+    areiaBecker: NumeroFinito
+    areiaBeckerVazio: NumeroFinito
+    argilaBecker: NumeroFinito
+    argilaBeckerVazio: NumeroFinito
+    naohBecker: NumeroFinito
+    naohBeckerVazio: NumeroFinito
 
 
 class CalibracaoProcessarSchema(BaseModel):
-    a: float
-    b: float
-    r2: float
-    pontos: list[PontoCalibracaoSchema] | None = None
+    a: NumeroFinito
+    b: NumeroFinito
+    r2: NumeroFinito
+    pontos: list[PontoCalibracaoSchema] | None = Field(default=None, max_length=50)
 
 
 class ProcessarAnaliseInput(BaseModel):
@@ -173,7 +175,7 @@ class ProcessarAnaliseResponse(BaseModel):
 # Schemas para Cadastro de Nova Amostra (Laudo)
 class CriarLaudoInput(BaseModel):
     protocolo: str = Field(
-        ..., min_length=3, max_length=32, pattern=r"^[A-Za-z0-9\.\-_/]+$"
+        ..., min_length=3, max_length=32, pattern=r"^[A-Za-z0-9._-]+$"
     )
     cpf_cliente: str = Field(..., min_length=11, max_length=14)
     cliente_nome: str = Field(..., min_length=2, max_length=255)
@@ -191,6 +193,14 @@ class CriarLaudoInput(BaseModel):
         None, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
     )
     telefone: str | None = Field(None, pattern=r"^\d{10,11}$")
+
+    @field_validator("protocolo")
+    @classmethod
+    def validar_protocolo(cls, v: str) -> str:
+        limpo = v.strip().upper()
+        if ".." in limpo:
+            raise ValueError("Protocolo inválido.")
+        return limpo
 
 
 class CriarLaudoDataSchema(BaseModel):

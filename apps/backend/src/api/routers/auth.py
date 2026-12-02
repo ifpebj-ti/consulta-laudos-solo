@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,7 +52,7 @@ async def login_local(
     usuario = res.scalar_one_or_none()
 
     if not usuario or not usuario.ativo or not usuario.senha_hash:
-        verify_password(payload.password, DUMMY_PASSWORD_HASH)
+        await asyncio.to_thread(verify_password, payload.password, DUMMY_PASSWORD_HASH)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={
@@ -59,7 +61,10 @@ async def login_local(
             },
         )
 
-    if not verify_password(payload.password, usuario.senha_hash):
+    senha_valida = await asyncio.to_thread(
+        verify_password, payload.password, usuario.senha_hash
+    )
+    if not senha_valida:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={
@@ -116,7 +121,9 @@ async def login_analista_google(
     Rate limit de 10 req/min por IP.
     """
     try:
-        dados_google = GoogleAuthService.verify_token(payload.idToken)
+        dados_google = await asyncio.to_thread(
+            GoogleAuthService.verify_token, payload.idToken
+        )
     except GoogleAuthError as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -228,9 +235,9 @@ async def login_cliente_laudo(
             },
         )
 
-    # Emite token restrito ao laudo (sem expor CPF no subject se possível, mantendo protocolo)
+    # Emite token restrito ao laudo sem expor CPF cru no subject do JWT
     token = create_access_token(
-        subject=payload.cpf,
+        subject=f"cliente:{detalhe_laudo.protocolo}",
         role="CLIENTE",
         extra_claims={"protocolo": detalhe_laudo.protocolo},
     )
@@ -244,7 +251,9 @@ async def login_cliente_laudo(
 
 
 @router.get("/me", response_model=UsuarioMeResponse)
+@limiter.limit("60/minute")
 async def checar_sessao_atual(
+    request: Request,
     current_user: dict = Depends(get_current_user),
 ):
     """

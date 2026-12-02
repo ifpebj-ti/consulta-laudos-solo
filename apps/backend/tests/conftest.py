@@ -1,11 +1,15 @@
 import asyncio
+import os
 
-import pytest
+# Isola o banco da suíte de testes para não poluir o laudos.db de execução local
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./test_laudos.db"
 
-from src.core.config import settings
-from src.core.database import Base, async_engine
-from src.core.init_db import init_db
-from src.core.limiter import limiter
+import pytest  # noqa: E402
+
+from src.core.config import settings  # noqa: E402
+from src.core.database import Base, async_engine  # noqa: E402
+from src.core.init_db import init_db  # noqa: E402
+from src.core.limiter import limiter  # noqa: E402
 
 TEST_POWERUSER_PASS = "senha-teste-poweruser-123"
 
@@ -19,8 +23,9 @@ def reset_rate_limiter():
 
 @pytest.fixture(scope="session", autouse=True)
 def initialize_database():
-    """Garante recriação limpa do schema e seed das amostras para os testes."""
+    """Garante recriação limpa do schema e seed das amostras apenas no banco isolado de testes."""
     settings.POWERUSER_PASSWORD = TEST_POWERUSER_PASS
+    settings.SEED_MOCK_DATA = True
 
     async def _reset_db():
         async with async_engine.begin() as conn:

@@ -33,8 +33,9 @@ class Settings(BaseSettings):
     # Vazio: dev usa as origens locais abaixo; staging/production exigem valor explícito.
     CORS_ALLOWED_ORIGINS: list[str] = []
 
-    # Mock Auth para ambiente dev
+    # Mock Auth e seed de dados fictícios (seed desabilitado por padrão)
     ENABLE_MOCK_AUTH: bool = True
+    SEED_MOCK_DATA: bool = False
 
     # Armazenamento e PDFs
     STORAGE_DIR: str = os.path.abspath(
@@ -76,6 +77,10 @@ class Settings(BaseSettings):
         if self.ENABLE_MOCK_AUTH:
             raise ValueError(
                 "VULN-03 CRITICAL: ENABLE_MOCK_AUTH=True é estritamente proibido em staging/production."
+            )
+        if self.SEED_MOCK_DATA:
+            raise ValueError(
+                "SEED_MOCK_DATA=True é estritamente proibido em staging/production."
             )
         if self.JWT_SECRET_KEY == DEV_JWT_SECRET_KEY:
             raise ValueError(

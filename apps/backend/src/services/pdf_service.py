@@ -1,5 +1,7 @@
+import html
 import io
 from datetime import datetime, timezone
+from xml.sax.saxutils import escape as xml_escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -22,6 +24,19 @@ from src.services.calculos_service import (
     converter_k_para_cmolc,
     converter_na_para_cmolc,
 )
+
+
+def _pdf_escape(valor: str | None, fallback: str = "") -> str:
+    """
+    Normaliza e escapa texto para uso seguro dentro de Paragraph (parser XML/RML do ReportLab),
+    evitando double-escaping de entidades HTML já armazenadas no banco e impedindo RML injection / crashes.
+    """
+    if valor is None:
+        return fallback
+    texto = str(valor).strip()
+    if not texto:
+        return fallback
+    return xml_escape(html.unescape(texto))
 
 
 class PdfService:
@@ -159,6 +174,7 @@ class PdfService:
         data_emissao_str = data_ref.strftime("%d/%m/%Y")
         data_hora_homologacao_str = data_ref.strftime("%d/%m/%Y às %H:%M UTC")
 
+        protocolo_esc = _pdf_escape(laudo.protocolo)
         header_data = [
             [
                 Paragraph(
@@ -168,7 +184,7 @@ class PdfService:
                 ),
                 Paragraph(
                     f"<b>PROTOCOLO OFICIAL</b><br/>"
-                    f"<font size=11 color='#0D5C3A'><b>{laudo.protocolo}</b></font><br/>"
+                    f"<font size=11 color='#0D5C3A'><b>{protocolo_esc}</b></font><br/>"
                     f"<font size=7 color='#64748B'>Emissão: {data_emissao_str}</font>",
                     ParagraphStyle(
                         "HeaderDir",
@@ -200,27 +216,29 @@ class PdfService:
         )
 
         # 2. IDENTIFICAÇÃO DO REQUERENTE E DA PROPRIEDADE
-        cpf_mascarado = (
+        cpf_mascarado = _pdf_escape(
             f"***.{laudo.cpf_cliente[3:6]}.{laudo.cpf_cliente[6:9]}-**"
             if len(laudo.cpf_cliente) == 11
             else laudo.cpf_cliente
         )
-        localizacao_str = laudo.localizacao or "Não informada"
-        profundidade_str = laudo.profundidade_coleta or "0 - 20 cm"
-        cultivo_str = (
-            laudo.cultivo or laudo.cultura_existente or "Análise de Fertilidade"
+        cliente_nome_esc = _pdf_escape(laudo.cliente_nome, "Não informado")
+        propriedade_esc = _pdf_escape(laudo.propriedade, "Não informada")
+        localizacao_str = _pdf_escape(laudo.localizacao, "Não informada")
+        profundidade_str = _pdf_escape(laudo.profundidade_coleta, "0 - 20 cm")
+        cultivo_str = _pdf_escape(
+            laudo.cultivo or laudo.cultura_existente, "Análise de Fertilidade"
         )
 
         dados_cliente = [
             [
                 Paragraph("<b>Proprietário / Solicitante:</b>", style_tabela_td_left),
-                Paragraph(laudo.cliente_nome, style_tabela_td_left),
+                Paragraph(cliente_nome_esc, style_tabela_td_left),
                 Paragraph("<b>CPF do Titular:</b>", style_tabela_td_left),
                 Paragraph(cpf_mascarado, style_tabela_td_left),
             ],
             [
                 Paragraph("<b>Propriedade:</b>", style_tabela_td_left),
-                Paragraph(laudo.propriedade, style_tabela_td_left),
+                Paragraph(propriedade_esc, style_tabela_td_left),
                 Paragraph("<b>Localização:</b>", style_tabela_td_left),
                 Paragraph(localizacao_str, style_tabela_td_left),
             ],
@@ -435,7 +453,10 @@ class PdfService:
                 Paragraph(f"{pct_areia:.1f}%", style_tabela_td),
                 Paragraph(f"{pct_silte:.1f}%", style_tabela_td),
                 Paragraph(f"{pct_argila:.1f}%", style_tabela_td),
-                Paragraph(f"<b>{classe_textural.upper()}</b>", style_tabela_td_bold),
+                Paragraph(
+                    f"<b>{_pdf_escape(classe_textural.upper())}</b>",
+                    style_tabela_td_bold,
+                ),
             ],
         ]
         t_fisica = Table(tab_fisica_data, colWidths=[110, 110, 110, 200])
@@ -469,8 +490,10 @@ class PdfService:
         elementos.append(Spacer(1, 16))
 
         # 7. BLOCO DO RESPONSÁVEL TÉCNICO (DINÂMICO VIA POWER USER) E CHANCELA ELETRÔNICA
-        resp_nome = laudo.analista_nome or "Responsável Técnico não informado"
-        resp_crea = laudo.analista_crea or "CREA não informado"
+        resp_nome = _pdf_escape(
+            laudo.analista_nome, "Responsável Técnico não informado"
+        )
+        resp_crea = _pdf_escape(laudo.analista_crea, "CREA não informado")
 
         bloco_assinatura_itens = [
             Paragraph(

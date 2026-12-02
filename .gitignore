@@ -1,0 +1,25 @@
+# Variáveis de ambiente e segredos locais
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Chaves privadas, certificados TLS e credenciais
+*.pem
+*.key
+certbot/
+
+# Estado e variáveis sensíveis do Terraform
+*.tfstate
+*.tfstate.*
+*.tfvars
+.terraform/
+
+# Bancos de dados locais
+*.db
+*.sqlite
+*.sqlite3
+
+# Arquivos temporários de sistema
+.DS_Store
+Thumbs.db

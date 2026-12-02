@@ -24,6 +24,7 @@ class LoginGoogleRequest(BaseModel):
     idToken: str = Field(
         ...,
         min_length=10,
+        max_length=4096,
         description="Token JWT retornado pelo Google Identity Services",
     )
 
@@ -68,7 +69,12 @@ class LoginClienteRequest(BaseModel):
         max_length=30,
         description="Número identificador do protocolo",
     )
-    cpf: str = Field(..., description="CPF do cliente (apenas números ou pontuado)")
+    cpf: str = Field(
+        ...,
+        min_length=11,
+        max_length=32,
+        description="CPF do cliente (apenas números ou pontuado)",
+    )
 
     @field_validator("protocolo")
     @classmethod
