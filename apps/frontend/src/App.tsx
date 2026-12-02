@@ -49,7 +49,7 @@ export function Rotas() {
             <Route path="/power-user" element={<PowerUserPage />} />
           </Route>
 
-          <Route element={<ProtectedRoute perfil={['ANALISTA', 'AUXILIAR']} redirectTo="/analista/login" />}>
+          <Route element={<ProtectedRoute perfil={['ANALISTA', 'AUXILIAR', 'POWER_USER']} redirectTo="/analista/login" />}>
             <Route element={<AnalistaLayout />}>
               <Route path="/analista" element={<AnalistaDashboardPage />} />
               <Route path="/analista/analises" element={<Navigate to="/analista" replace />} />
@@ -58,7 +58,7 @@ export function Rotas() {
           </Route>
 
           <Route path="/cliente" element={<ConsultaLaudoPage />} />
-          <Route element={<ProtectedRoute perfil="CLIENTE" redirectTo="/cliente" />}>
+          <Route element={<ProtectedRoute perfil={['CLIENTE', 'POWER_USER']} redirectTo="/cliente" />}>
             <Route path="/cliente/laudo" element={<LaudoDetalhePage />} />
           </Route>
 

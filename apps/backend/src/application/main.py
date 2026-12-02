@@ -2,10 +2,11 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from src.api.routers import analises, auth, laudos, usuarios
 from src.core.config import settings
@@ -13,6 +14,82 @@ from src.core.init_db import init_db
 from src.core.limiter import limiter
 
 logger = logging.getLogger(__name__)
+
+# Limite máximo do corpo HTTP (256 KB) para mitigar exaustão de memória/CPU
+MAX_REQUEST_BODY_BYTES = 262_144
+
+
+class BodySizeLimitMiddleware:
+    """Middleware ASGI puro para rejeitar requisições acima de MAX_REQUEST_BODY_BYTES com 413."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int = MAX_REQUEST_BODY_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        for nome, valor in scope.get("headers", []):
+            if nome.lower() == b"content-length":
+                try:
+                    tamanho = int(valor.decode("ascii"))
+                except (UnicodeDecodeError, ValueError):
+                    tamanho = self.max_bytes + 1
+                if tamanho < 0 or tamanho > self.max_bytes:
+                    await self._enviar_413(send)
+                    return
+                break
+
+        recebidos = 0
+        excedeu = False
+
+        async def receive_limitado() -> Message:
+            nonlocal recebidos, excedeu
+            mensagem = await receive()
+            if mensagem["type"] == "http.request":
+                recebidos += len(mensagem.get("body", b""))
+                if recebidos > self.max_bytes:
+                    excedeu = True
+                    raise _PayloadTooLargeError()
+            return mensagem
+
+        resposta_iniciada = False
+
+        async def send_rastreado(message: Message) -> None:
+            nonlocal resposta_iniciada
+            if message["type"] == "http.response.start":
+                resposta_iniciada = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive_limitado, send_rastreado)
+        except _PayloadTooLargeError:
+            if not resposta_iniciada:
+                await self._enviar_413(send)
+
+    @staticmethod
+    async def _enviar_413(send: Send) -> None:
+        resposta = JSONResponse(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            content={
+                "sucesso": False,
+                "mensagem": "O conteúdo enviado excede o tamanho máximo permitido.",
+                "codigoErro": "PAYLOAD_TOO_LARGE",
+            },
+        )
+        await resposta(
+            {"type": "http", "method": "POST", "headers": []}, _noop_receive, send
+        )
+
+
+class _PayloadTooLargeError(Exception):
+    pass
+
+
+async def _noop_receive() -> Message:
+    return {"type": "http.request", "body": b"", "more_body": False}
 
 
 @asynccontextmanager
@@ -40,9 +117,45 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Acoplar SlowAPI State e Handler
+# Acoplar SlowAPI State e Handler padronizado
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """
+    Serializa erros de validação 422 sem repassar valores brutos (como NaN/Infinity)
+    que quebrariam json.dumps em Starlette e causariam erro 500.
+    """
+    erros_seguros = [
+        {
+            "loc": [str(parte) for parte in erro.get("loc", ())],
+            "msg": str(erro.get("msg", "Valor inválido.")),
+            "type": str(erro.get("type", "value_error")),
+        }
+        for erro in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={"detail": erros_seguros},
+    )
+
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_exception_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content={
+            "sucesso": False,
+            "mensagem": "Muitas requisições em pouco tempo. Aguarde e tente novamente.",
+            "codigoErro": "RATE_LIMIT_EXCEEDED",
+        },
+        headers={"Retry-After": "60"},
+    )
+
+
+# Limite de corpo antes dos middlewares mais externos (CORS e headers de segurança)
+app.add_middleware(BodySizeLimitMiddleware, max_bytes=MAX_REQUEST_BODY_BYTES)
 
 # CORS: apenas as origens configuradas (nunca "*" com credenciais)
 app.add_middleware(
@@ -63,6 +176,10 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if "Cache-Control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
     # API pura: nenhum recurso ativo e permitido (a UI interativa /docs fica fora da regra).
     if request.url.path != f"{settings.API_PREFIX}/docs":
         response.headers["Content-Security-Policy"] = (

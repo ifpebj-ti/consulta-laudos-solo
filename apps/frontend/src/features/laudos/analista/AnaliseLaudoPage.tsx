@@ -443,7 +443,7 @@ export function AnaliseLaudoPage() {
         crea={amostraInfo?.responsavelCrea ?? session?.responsavelCrea ?? session?.crea ?? ''}
         jaLiberado={laudoConcluido}
         processada={statusServidor === 'AGUARDANDO_HOMOLOGACAO' || laudoConcluido}
-        podeHomologar={session?.role === 'ANALISTA'}
+        podeHomologar={session?.role === 'ANALISTA' || session?.role === 'POWER_USER'}
         onVoltarParaEdicao={() => irParaAba('registro')}
         onHomologar={handleHomologar}
       />
@@ -504,6 +504,15 @@ export function AnaliseLaudoPage() {
           {aba === 'homologacao' && !laudoConcluido && estadoCarga.tipo === 'pronto' && (
             <button type="button" className="subnav__btn" onClick={() => irParaAba('registro')}>
               &larr; Voltar para Registrar Dados
+            </button>
+          )}
+          {session?.role === 'POWER_USER' && protocoloAlvo && (
+            <button
+              type="button"
+              className="subnav__btn"
+              onClick={() => navigate(`/cliente/laudo?protocolo=${encodeURIComponent(protocoloAlvo)}`)}
+            >
+              Visualizar no Portal do Cliente
             </button>
           )}
         </nav>

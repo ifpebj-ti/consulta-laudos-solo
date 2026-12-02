@@ -1,12 +1,14 @@
 import html
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import require_role
 from src.core.database import get_db
+from src.core.limiter import limiter
 from src.models.usuario import Usuario
 from src.schemas.auth import (
     AnalistaPrincipalItemResponse,
@@ -45,7 +47,9 @@ async def _obter_analista_principal_logado(user: dict, db: AsyncSession) -> Usua
     response_model=ListarAnalistasResponse,
     summary="Listar Analistas Principais cadastrados (Exclusivo PowerUser)",
 )
+@limiter.limit("30/minute")
 async def listar_analistas_principais(
+    request: Request,
     user: dict = Depends(require_role("POWER_USER")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -53,6 +57,7 @@ async def listar_analistas_principais(
         select(Usuario)
         .where(Usuario.role == "ANALISTA", Usuario.ativo.is_(True))
         .order_by(Usuario.criado_em.desc())
+        .limit(500)
     )
     res_analistas = await db.execute(stmt_analistas)
     analistas = list(res_analistas.scalars().all())
@@ -61,6 +66,7 @@ async def listar_analistas_principais(
         select(Usuario)
         .where(Usuario.role == "AUXILIAR", Usuario.ativo.is_(True))
         .order_by(Usuario.criado_em.asc())
+        .limit(500)
     )
     res_auxiliares = await db.execute(stmt_auxiliares)
     auxiliares = list(res_auxiliares.scalars().all())
@@ -97,7 +103,9 @@ async def listar_analistas_principais(
     status_code=status.HTTP_201_CREATED,
     summary="Cadastrar novo Analista Principal com Nome, Gmail e CREA (Exclusivo PowerUser)",
 )
+@limiter.limit("15/minute")
 async def criar_analista_principal(
+    request: Request,
     payload: CriarAnalistaRequest,
     user: dict = Depends(require_role("POWER_USER")),
     db: AsyncSession = Depends(get_db),
@@ -126,7 +134,17 @@ async def criar_analista_principal(
         ativo=True,
     )
     db.add(novo)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as err:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "sucesso": False,
+                "mensagem": f"O e-mail '{email_limpo}' já está cadastrado no sistema.",
+            },
+        ) from err
     await db.refresh(novo)
 
     return AnalistaPrincipalItemResponse(
@@ -144,7 +162,9 @@ async def criar_analista_principal(
     status_code=status.HTTP_200_OK,
     summary="Remover Analista Principal e seus auxiliares (Exclusivo PowerUser)",
 )
+@limiter.limit("15/minute")
 async def remover_analista_principal(
+    request: Request,
     analista_id: str,
     user: dict = Depends(require_role("POWER_USER")),
     db: AsyncSession = Depends(get_db),
@@ -180,7 +200,9 @@ async def remover_analista_principal(
     response_model=ListarAuxiliaresResponse,
     summary="Listar contas Auxiliares vinculadas ao Analista Principal logado",
 )
+@limiter.limit("30/minute")
 async def listar_auxiliares(
+    request: Request,
     user: dict = Depends(require_role("ANALISTA")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -193,6 +215,7 @@ async def listar_auxiliares(
             Usuario.ativo.is_(True),
         )
         .order_by(Usuario.criado_em.desc())
+        .limit(500)
     )
     res = await db.execute(stmt)
     auxiliares = list(res.scalars().all())
@@ -217,7 +240,9 @@ async def listar_auxiliares(
     status_code=status.HTTP_201_CREATED,
     summary="Cadastrar conta Auxiliar vinculada ao Analista Principal logado",
 )
+@limiter.limit("15/minute")
 async def criar_auxiliar(
+    request: Request,
     payload: CriarAuxiliarRequest,
     user: dict = Depends(require_role("ANALISTA")),
     db: AsyncSession = Depends(get_db),
@@ -246,7 +271,17 @@ async def criar_auxiliar(
         ativo=True,
     )
     db.add(novo_aux)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as err:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "sucesso": False,
+                "mensagem": f"O e-mail '{email_limpo}' já está cadastrado no sistema.",
+            },
+        ) from err
     await db.refresh(novo_aux)
 
     return AuxiliarItemResponse(
@@ -262,7 +297,9 @@ async def criar_auxiliar(
     status_code=status.HTTP_200_OK,
     summary="Remover conta Auxiliar vinculada ao Analista Principal logado",
 )
+@limiter.limit("15/minute")
 async def remover_auxiliar(
+    request: Request,
     auxiliar_id: str,
     user: dict = Depends(require_role("ANALISTA")),
     db: AsyncSession = Depends(get_db),

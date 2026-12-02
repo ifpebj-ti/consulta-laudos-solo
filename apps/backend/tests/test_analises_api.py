@@ -586,3 +586,227 @@ def test_homologar_laudo_fluxo_completo_e_pdf_sob_demanda(client):
     assert res_pdf.status_code == 200
     assert res_pdf.headers["content-type"] == "application/pdf"
     assert res_pdf.content.startswith(b"%PDF-")
+
+    # 8. Reprocessar laudo já homologado (CONCLUIDO) deve ser bloqueado com 409
+    res_reproc = client.post(
+        f"/api/laudos/{protocolo}/analise/processar",
+        json={
+            "versaoEsperada": dados_homolog["novaVersao"],
+            "quimica": {
+                "ph": 6.1,
+                "fosforoAbsBruta": 0.612,
+                "sodioMgL": 12.0,
+                "potassioMgL": 45.0,
+                "calcio": {"medido": 2.1, "branco": 0.0},
+                "magnesio": {"medido": 0.85, "branco": 0.0},
+                "aluminio": {"medido": 0.3, "branco": 0.0},
+                "acidezPotencial": {"medido": 3.2, "branco": 0.0},
+            },
+            "granulometria": {
+                "tfsa": 20.0,
+                "areiaBecker": 15.9312,
+                "areiaBeckerVazio": 4.492,
+                "argilaBecker": 4.5824,
+                "argilaBeckerVazio": 4.4899,
+                "naohBecker": 4.479,
+                "naohBeckerVazio": 4.4711,
+            },
+            "calibracao": {"a": 0.033, "b": 0.019, "r2": 0.9998},
+        },
+        headers={"Authorization": f"Bearer {token_analista}"},
+    )
+    assert res_reproc.status_code == 409
+    assert res_reproc.json()["detail"]["codigoErro"] == "LAUDO_JA_HOMOLOGADO"
+
+    # 9. Outro analista não pode consultar situação nem baixar PDF desse laudo (BOLA/IDOR)
+    token_outro_analista = create_access_token(
+        "analista.intruso@gmail.com",
+        "ANALISTA",
+        extra_claims={
+            "email": "analista.intruso@gmail.com",
+            "escopoAnalistaId": "analista.intruso@gmail.com",
+        },
+    )
+    assert (
+        client.get(
+            f"/api/laudos/{protocolo}",
+            headers={"Authorization": f"Bearer {token_outro_analista}"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/laudos/{protocolo}/pdf",
+            headers={"Authorization": f"Bearer {token_outro_analista}"},
+        ).status_code
+        == 403
+    )
+
+
+def test_power_user_acesso_total_telas_e_endpoints(client):
+    """
+    Garante que o POWER_USER tem acesso global a todos os endpoints:
+    listar todos os laudos, criar, editar rascunho de outro analista, processar,
+    homologar, consultar situação do cliente e baixar PDF (mesmo com caracteres XML).
+    """
+    from tests.conftest import TEST_POWERUSER_PASS
+
+    res_login = client.post(
+        "/api/auth/login",
+        json={"username": "PowerUser", "password": TEST_POWERUSER_PASS},
+    )
+    assert res_login.status_code == 200
+    token_pu = res_login.json()["token"]
+    headers_pu = {"Authorization": f"Bearer {token_pu}"}
+
+    # 1. Lista todos os laudos independente do analista_id
+    res_lista = client.get("/api/laudos", headers=headers_pu)
+    assert res_lista.status_code == 200
+    protocolos = [item["protocolo"] for item in res_lista.json()["dados"]]
+    assert "LAB-2026-0142" in protocolos
+
+    # 2. Cria laudo com caracteres potencialmente perigosos para XML/RML do ReportLab
+    proto_pu = "LAB-PU-AUDIT-01"
+    res_criar = client.post(
+        "/api/laudos",
+        json={
+            "protocolo": proto_pu,
+            "cpf_cliente": "52998224725",
+            "cliente_nome": "Produtor <script>alert(1)</script> & Filhos > Ltda",
+            "propriedade": "Fazenda <Teste> & Solos",
+            "localizacao": "Belo Jardim & Região",
+            "dataRecebimento": "2026-11-25",
+            "tipoAnalise": "fisico_quimica",
+        },
+        headers=headers_pu,
+    )
+    assert res_criar.status_code == 201
+    versao = res_criar.json()["dados"]["versao"]
+
+    # 3. Acessa e edita rascunho de laudo pertencente a outro analista (LAB-2026-0142)
+    res_outro = client.get("/api/laudos/LAB-2026-0142/analise", headers=headers_pu)
+    assert res_outro.status_code == 200
+
+    # 4. Salva rascunho, processa e homologa o novo laudo
+    res_rascunho = client.patch(
+        f"/api/laudos/{proto_pu}/analise/rascunho",
+        json={"versaoEsperada": versao, "quimica": {"ph": 6.3}},
+        headers=headers_pu,
+    )
+    assert res_rascunho.status_code == 200
+    versao = res_rascunho.json()["dados"]["novaVersao"]
+
+    res_proc = client.post(
+        f"/api/laudos/{proto_pu}/analise/processar",
+        json={
+            "versaoEsperada": versao,
+            "quimica": {
+                "ph": 6.3,
+                "fosforoAbsBruta": 0.612,
+                "sodioMgL": 12.0,
+                "potassioMgL": 45.0,
+                "calcio": {"medido": 2.1, "branco": 0.0},
+                "magnesio": {"medido": 0.85, "branco": 0.0},
+                "aluminio": {"medido": 0.3, "branco": 0.0},
+                "acidezPotencial": {"medido": 3.2, "branco": 0.0},
+            },
+            "granulometria": {
+                "tfsa": 20.0,
+                "areiaBecker": 15.9312,
+                "areiaBeckerVazio": 4.492,
+                "argilaBecker": 4.5824,
+                "argilaBeckerVazio": 4.4899,
+                "naohBecker": 4.479,
+                "naohBeckerVazio": 4.4711,
+            },
+            "calibracao": {"a": 0.033, "b": 0.019, "r2": 0.9998},
+        },
+        headers=headers_pu,
+    )
+    assert res_proc.status_code == 200
+    versao = res_proc.json()["dados"]["novaVersao"]
+
+    res_homolog = client.post(
+        f"/api/laudos/{proto_pu}/homologar",
+        json={"versaoEsperada": versao},
+        headers=headers_pu,
+    )
+    assert res_homolog.status_code == 200
+
+    # 5. Consulta tela do cliente e baixa PDF (testa escape XML/RML seguro no ReportLab)
+    res_sit = client.get(f"/api/laudos/{proto_pu}", headers=headers_pu)
+    assert res_sit.status_code == 200
+    assert res_sit.json()["laudo"]["status"] == "CONCLUIDO"
+
+    res_pdf = client.get(f"/api/laudos/{proto_pu}/pdf", headers=headers_pu)
+    assert res_pdf.status_code == 200
+    assert res_pdf.content.startswith(b"%PDF-")
+
+
+def test_validacao_numerica_e_protocolo_segura(client, token_analista):
+    """Bloqueia NaN/Infinity, arrays gigantes, protocolos com barra/.. e duplicidade por caixa."""
+    headers = {"Authorization": f"Bearer {token_analista}"}
+
+    # 1. NaN / Infinity / número extremo rejeitado com 422
+    res_nan = client.patch(
+        "/api/laudos/LAB-2026-0142/analise/rascunho",
+        content='{"versaoEsperada": 1, "quimica": {"ph": NaN}}',
+        headers={**headers, "Content-Type": "application/json"},
+    )
+    assert res_nan.status_code == 422
+
+    res_extremo = client.patch(
+        "/api/laudos/LAB-2026-0142/analise/rascunho",
+        json={"versaoEsperada": 1, "quimica": {"ph": 1e308}},
+        headers=headers,
+    )
+    assert res_extremo.status_code == 422
+
+    # 2. Array de pontos acima de 50 rejeitado com 422
+    pontos_excesso = [{"x": float(i), "y": float(i)} for i in range(51)]
+    res_pontos = client.patch(
+        "/api/laudos/LAB-2026-0142/analise/rascunho",
+        json={"versaoEsperada": 1, "calibracao": {"pontos": pontos_excesso}},
+        headers=headers,
+    )
+    assert res_pontos.status_code == 422
+
+    # 3. Protocolo com '/' ou '..' rejeitado com 422
+    for proto_ruim in ["LAB/2026/01", "LAB..2026"]:
+        res_proto = client.post(
+            "/api/laudos",
+            json={
+                "protocolo": proto_ruim,
+                "cpf_cliente": "52998224725",
+                "cliente_nome": "Teste",
+                "propriedade": "Fazenda Teste",
+            },
+            headers=headers,
+        )
+        assert res_proto.status_code == 422
+
+    # 4. Duplicidade case-insensitive retorna 409
+    res_ok = client.post(
+        "/api/laudos",
+        json={
+            "protocolo": "lab-case-01",
+            "cpf_cliente": "52998224725",
+            "cliente_nome": "Teste Case",
+            "propriedade": "Fazenda Case",
+        },
+        headers=headers,
+    )
+    assert res_ok.status_code == 201
+    assert res_ok.json()["dados"]["protocolo"] == "LAB-CASE-01"
+
+    res_dup = client.post(
+        "/api/laudos",
+        json={
+            "protocolo": "LAB-CASE-01",
+            "cpf_cliente": "52998224725",
+            "cliente_nome": "Teste Case",
+            "propriedade": "Fazenda Case",
+        },
+        headers=headers,
+    )
+    assert res_dup.status_code == 409

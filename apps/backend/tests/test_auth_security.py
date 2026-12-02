@@ -152,7 +152,7 @@ def test_download_pdf_sucesso(client, tmp_path, monkeypatch):
 
     monkeypatch.setattr(settings, "STORAGE_DIR", str(fake_storage))
 
-    token_analista = create_access_token("analista@instituto.edu.br", "ANALISTA")
+    token_analista = create_access_token("analista.dev@instituto.edu.br", "ANALISTA")
     response = client.get(
         "/api/laudos/20101.2306/pdf",
         headers={"Authorization": f"Bearer {token_analista}"},
@@ -296,6 +296,7 @@ def test_gestao_analistas_principais_e_auxiliares(client, monkeypatch):
         json={"idToken": "token-google-lucas"},
     )
     assert res_login_aux.status_code == 200
+    token_aux = res_login_aux.json()["token"]
     usuario_aux = res_login_aux.json()["usuario"]
     assert usuario_aux["role"] == "AUXILIAR"
     assert usuario_aux["escopoAnalistaId"] == "roberto.principal@gmail.com"
@@ -332,3 +333,64 @@ def test_gestao_analistas_principais_e_auxiliares(client, monkeypatch):
         headers={"Authorization": f"Bearer {token_pu}"},
     )
     assert res_del_ap.status_code == 200
+
+    # 8. Tokens emitidos anteriormente para contas removidas devem ser revogados imediatamente (401)
+    res_me_aux_revogado = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token_aux}"},
+    )
+    assert res_me_aux_revogado.status_code == 401
+
+    res_me_ap_revogado = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token_ap}"},
+    )
+    assert res_me_ap_revogado.status_code == 401
+
+
+def test_jwt_cliente_nao_expoe_cpf_no_subject(client):
+    """Garante que o claim sub do JWT do cliente não contém o CPF em texto claro."""
+    import jwt as pyjwt
+
+    response = client.post(
+        "/api/auth/cliente",
+        json={"protocolo": "20101.2306", "cpf": "52998224725"},
+    )
+    assert response.status_code == 200
+    token = response.json()["token"]
+    payload = pyjwt.decode(token, options={"verify_signature": False})
+    assert "52998224725" not in str(payload.get("sub", ""))
+    assert payload.get("protocolo") == "20101.2306"
+
+
+def test_payload_muito_grande_retorna_413_com_headers_seguranca(client):
+    """Mitigação DoS: corpos acima de 256 KB devem retornar 413 antes de consumir memória."""
+    payload_gigante = '{"username":"PowerUser","password":"' + ("a" * 300_000) + '"}'
+    response = client.post(
+        "/api/auth/login",
+        content=payload_gigante,
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 413
+    assert response.json()["codigoErro"] == "PAYLOAD_TOO_LARGE"
+    assert response.headers.get("X-Content-Type-Options") == "nosniff"
+    assert response.headers.get("X-Frame-Options") == "DENY"
+
+
+def test_get_client_ip_anti_spoofing():
+    """Só aceita X-Real-IP quando o peer TCP é privado/loopback (proxy reverso confiável)."""
+    from types import SimpleNamespace
+
+    from src.core.limiter import get_client_ip
+
+    req_proxy = SimpleNamespace(
+        client=SimpleNamespace(host="172.18.0.5"),
+        headers={"x-real-ip": "198.51.100.42"},
+    )
+    assert get_client_ip(req_proxy) == "198.51.100.42"
+
+    req_externo = SimpleNamespace(
+        client=SimpleNamespace(host="203.0.113.10"),
+        headers={"x-real-ip": "198.51.100.42"},
+    )
+    assert get_client_ip(req_externo) == "203.0.113.10"

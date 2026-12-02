@@ -1,10 +1,12 @@
 import html
+import math
 import re
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -63,10 +65,20 @@ class AnaliseService:
 
     @staticmethod
     def _validar_acesso_laudo(laudo: Laudo, usuario: dict[str, Any] | None) -> None:
-        if not usuario or not laudo.analista_id:
+        if not usuario:
             return
+        if usuario.get("role") == "POWER_USER":
+            return
+        if not laudo.analista_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "sucesso": False,
+                    "mensagem": "Você não possui permissão para acessar ou modificar este laudo.",
+                },
+            )
         escopo = AnaliseService._obter_escopo_analista(usuario)
-        if escopo and laudo.analista_id.strip().lower() != escopo.lower():
+        if not escopo or laudo.analista_id.strip().lower() != escopo.lower():
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={
@@ -77,14 +89,13 @@ class AnaliseService:
 
     @staticmethod
     async def listar_laudos(
-        usuario: dict[str, Any], db: AsyncSession
+        usuario: dict[str, Any], db: AsyncSession, limit: int = 200
     ) -> ListarLaudosResponse:
-        escopo = AnaliseService._obter_escopo_analista(usuario)
-        stmt = (
-            select(Laudo)
-            .where(func.lower(Laudo.analista_id) == escopo.lower())
-            .order_by(Laudo.criado_em.desc())
-        )
+        stmt = select(Laudo)
+        if usuario.get("role") != "POWER_USER":
+            escopo = AnaliseService._obter_escopo_analista(usuario)
+            stmt = stmt.where(func.lower(Laudo.analista_id) == escopo.lower())
+        stmt = stmt.order_by(Laudo.criado_em.desc()).limit(limit)
         res = await db.execute(stmt)
         laudos = list(res.scalars().all())
 
@@ -133,9 +144,9 @@ class AnaliseService:
                 },
             )
 
-        protocolo_sanitizado = payload.protocolo.strip()
-        # Verificar duplicidade de protocolo
-        stmt = select(Laudo).where(Laudo.protocolo == protocolo_sanitizado)
+        protocolo_sanitizado = payload.protocolo.strip().upper()
+        # Verificar duplicidade de protocolo (case-insensitive)
+        stmt = select(Laudo).where(func.upper(Laudo.protocolo) == protocolo_sanitizado)
         res = await db.execute(stmt)
         existente = res.scalar_one_or_none()
         if existente:
@@ -209,7 +220,17 @@ class AnaliseService:
         # Inicializa a bancada vinculada
         nova_bancada = AnaliseBancada(laudo_id=novo_laudo.id)
         db.add(nova_bancada)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError as err:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "sucesso": False,
+                    "mensagem": f"O protocolo '{protocolo_sanitizado}' já está cadastrado no sistema.",
+                },
+            ) from err
         await db.refresh(novo_laudo)
 
         return CriarLaudoResponse(
@@ -234,12 +255,13 @@ class AnaliseService:
         usuario: dict[str, Any] | None = None,
     ) -> ObterAnaliseResponse:
         """Obtém os dados da bancada laboratorial para o protocolo informado."""
+        protocolo_norm = protocolo.strip().upper()
         query = (
             select(Laudo)
             .options(
                 selectinload(Laudo.bancada), selectinload(Laudo.resultado_calculado)
             )
-            .where(Laudo.protocolo == protocolo)
+            .where(func.upper(Laudo.protocolo) == protocolo_norm)
         )
         result = await db.execute(query)
         laudo = result.scalar_one_or_none()
@@ -347,10 +369,11 @@ class AnaliseService:
         db: AsyncSession,
     ) -> RascunhoSalvoResponse:
         """Salva incrementalmente os dados parciais de bancada com bloqueio otimista."""
+        protocolo_norm = protocolo.strip().upper()
         query = (
             select(Laudo)
             .options(selectinload(Laudo.bancada))
-            .where(Laudo.protocolo == protocolo)
+            .where(func.upper(Laudo.protocolo) == protocolo_norm)
         )
         result = await db.execute(query)
         laudo = result.scalar_one_or_none()
@@ -487,12 +510,13 @@ class AnaliseService:
         db: AsyncSession,
     ) -> ProcessarAnaliseResponse:
         """Valida completude, reexecuta cálculos no backend e avança para AGUARDANDO_HOMOLOGACAO."""
+        protocolo_norm = protocolo.strip().upper()
         query = (
             select(Laudo)
             .options(
                 selectinload(Laudo.bancada), selectinload(Laudo.resultado_calculado)
             )
-            .where(Laudo.protocolo == protocolo)
+            .where(func.upper(Laudo.protocolo) == protocolo_norm)
         )
         result = await db.execute(query)
         laudo = result.scalar_one_or_none()
@@ -507,6 +531,16 @@ class AnaliseService:
             )
 
         AnaliseService._validar_acesso_laudo(laudo, usuario)
+
+        if laudo.status == "CONCLUIDO":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "sucesso": False,
+                    "mensagem": "Este laudo já foi homologado e não pode mais ser reprocessado.",
+                    "codigoErro": "LAUDO_JA_HOMOLOGADO",
+                },
+            )
 
         # Concorrência Otimista
         if laudo.versao != payload.versaoEsperada:
@@ -590,6 +624,26 @@ class AnaliseService:
             fator_diluicao=1.0,
         )
         fosforo_final = fosforo_calc["fosforo"] if fosforo_calc else 0.0
+
+        valores_finitos = [
+            sortivo["somaBases"],
+            sortivo["ctcEfetiva"],
+            sortivo["ctcPotencial"],
+            sortivo["saturacaoBases"],
+            sortivo["saturacaoAluminio"],
+            granulo["pctAreia"],
+            granulo["pctSilte"],
+            granulo["pctArgila"],
+            fosforo_final,
+        ]
+        if any(not math.isfinite(v) for v in valores_finitos):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "sucesso": False,
+                    "mensagem": "Os parâmetros informados produziram valores numéricos inválidos.",
+                },
+            )
 
         # Persistência na Bancada
         bancada = laudo.bancada
@@ -756,15 +810,16 @@ class AnaliseService:
         db: AsyncSession,
     ) -> HomologarLaudoResponse:
         """
-        Homologa oficialmente o laudo (exclusivo para Analista Principal),
+        Homologa oficialmente o laudo (exclusivo para Analista Principal e POWER_USER),
         registrando data/hora e responsável técnico e liberando o PDF sob demanda.
         """
+        protocolo_norm = protocolo.strip().upper()
         query = (
             select(Laudo)
             .options(
                 selectinload(Laudo.bancada), selectinload(Laudo.resultado_calculado)
             )
-            .where(Laudo.protocolo == protocolo)
+            .where(func.upper(Laudo.protocolo) == protocolo_norm)
         )
         result = await db.execute(query)
         laudo = result.scalar_one_or_none()
