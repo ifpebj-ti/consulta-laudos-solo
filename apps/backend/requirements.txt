@@ -11,6 +11,6 @@ pytest>=9.1.1
 sqlalchemy>=2.0.0
 asyncpg>=0.30.0
 aiosqlite>=0.20.0
-greenlet>=3.0.0
+greenlet>=3.5.6
 requests>=2.34.2
 reportlab>=4.2.0
