@@ -33,6 +33,37 @@
   gap: calc(var(--u) * 2);
 }
 
+.navbar__nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 1.5);
+}
+
+.navbar__link {
+  padding: 4px 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cinza);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.navbar__link:hover {
+  color: var(--texto);
+}
+
+.navbar__link--ativo {
+  color: var(--verde-escuro);
+  border-bottom-color: var(--verde);
+}
+
+.navbar__link:focus-visible {
+  outline: 2px solid var(--verde);
+  outline-offset: 2px;
+}
+
 .navbar__usuario {
   font-size: 13px;
   color: var(--cinza);

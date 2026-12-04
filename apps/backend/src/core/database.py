@@ -14,9 +14,19 @@ class Base(DeclarativeBase):
 
 
 # Configura a engine assíncrona
-engine_kwargs = {"future": True, "echo": False}
+engine_kwargs: dict = {"future": True, "echo": False}
 if "sqlite" in settings.DATABASE_URL:
     engine_kwargs["connect_args"] = {"check_same_thread": False}
+else:
+    engine_kwargs.update(
+        {
+            "pool_pre_ping": True,
+            "pool_size": 10,
+            "max_overflow": 20,
+            "pool_timeout": 15,
+            "pool_recycle": 1800,
+        }
+    )
 
 async_engine = create_async_engine(settings.DATABASE_URL, **engine_kwargs)
 
