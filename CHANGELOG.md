@@ -12,6 +12,36 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
   Não edite à mão a versão em andamento. Veja docs/conventions/RELEASES.md.
 -->
 
+## [0.2.10](https://github.com/ifpebj-ti/consulta-laudos-solo/compare/consulta-laudos-solo-v0.2.9...consulta-laudos-solo-v0.2.10) (2026-12-04)
+
+
+### Features
+
+* **auth:** libera acesso total ao poweruser e endurece seguranca ([e12fd38](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/e12fd383db020d978ec2509bb52e011376772dd9))
+* **backend:** adiciona configuracoes de ambiente para poweruser ([ccd7e4b](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/ccd7e4b70f52b9215d9cc79ca81f5825b6895422))
+* finaliza fluxo de homologacao, pdf sob demanda e portal do cliente ([03ba07c](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/03ba07c08b5ce1b4129c703ded465ec5e1ecbfff))
+* finaliza fluxo de homologacao, pdf sob demanda e portal do cliente ([8e46ed1](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/8e46ed1a1125fbdea28d5325908d50ec598c9787))
+
+
+### Bug Fixes
+
+* **deps:** atualiza dependencias vulneraveis no frontend e backend ([8d12ff1](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/8d12ff1c60535f09ef39dd188e6079fad84dde5c))
+* **frontend:** atualiza libxml2 da imagem e invalida cache do apk upgrade ([e65b5a2](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/e65b5a290cf50be33af6d94378b784cf928fd638))
+
+## [0.2.9](https://github.com/ifpebj-ti/consulta-laudos-solo/compare/consulta-laudos-solo-v0.2.9...consulta-laudos-solo-v0.2.9) (2026-12-01)
+
+
+### Features
+
+* **backend:** adiciona configuracoes de ambiente para poweruser ([ccd7e4b](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/ccd7e4b70f52b9215d9cc79ca81f5825b6895422))
+* finaliza fluxo de homologacao, pdf sob demanda e portal do cliente ([03ba07c](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/03ba07c08b5ce1b4129c703ded465ec5e1ecbfff))
+* finaliza fluxo de homologacao, pdf sob demanda e portal do cliente ([8e46ed1](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/8e46ed1a1125fbdea28d5325908d50ec598c9787))
+
+
+### Bug Fixes
+
+* **frontend:** atualiza libxml2 da imagem e invalida cache do apk upgrade ([e65b5a2](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/e65b5a290cf50be33af6d94378b784cf928fd638))
+
 ## [0.2.9](https://github.com/ifpebj-ti/consulta-laudos-solo/compare/consulta-laudos-solo-v0.2.7...consulta-laudos-solo-v0.2.9) (2026-11-26)
 
 
