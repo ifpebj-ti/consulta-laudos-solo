@@ -2,13 +2,14 @@ import html
 import math
 import re
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, NoReturn
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.exc import StaleDataError
 
 from src.models.analise_bancada import AnaliseBancada
 from src.models.laudo import Laudo
@@ -51,6 +52,28 @@ from src.services.calculos_service import (
 
 
 class AnaliseService:
+    @staticmethod
+    def _raise_conflito_concorrencia(mensagem: str | None = None) -> NoReturn:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "sucesso": False,
+                "mensagem": mensagem
+                or "Conflito de edição: a análise foi atualizada por outro analista ou aba. Recarregue os dados mais recentes.",
+                "codigoErro": "CONFLITO_CONCORRENCIA",
+            },
+            headers={"Retry-After": "1"},
+        )
+
+    @staticmethod
+    def _is_erro_lock_concorrencia(err: OperationalError) -> bool:
+        texto = str(err).lower()
+        return (
+            "locked" in texto
+            or "deadlock" in texto
+            or "could not serialize" in texto
+        )
+
     @staticmethod
     def _obter_escopo_analista(usuario: dict[str, Any] | None) -> str:
         if not usuario:
@@ -401,103 +424,124 @@ class AnaliseService:
 
         # Bloqueio Concorrente Otimista (409 Conflict)
         if laudo.versao != payload.versaoEsperada:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "sucesso": False,
-                    "mensagem": "Conflito de edição: a análise foi atualizada por outro analista ou aba. Recarregue os dados mais recentes.",
-                    "codigoErro": "CONFLITO_CONCORRENCIA",
-                },
-            )
-
-        bancada = laudo.bancada
-        if not bancada:
-            bancada = AnaliseBancada(laudo_id=laudo.id)
-            db.add(bancada)
-
-        # Atualizações Incrementais da Química
-        if payload.quimica is not None:
-            q = payload.quimica
-            if q.ph is not None:
-                bancada.ph = q.ph
-            if q.fosforoAbsBruta is not None:
-                bancada.fosforo_abs = q.fosforoAbsBruta
-            if q.sodioMgL is not None:
-                bancada.sodio_mg_l = q.sodioMgL
-            if q.potassioMgL is not None:
-                bancada.potassio_mg_l = q.potassioMgL
-            if q.calcio is not None:
-                if q.calcio.medido is not None:
-                    bancada.ca_medido = q.calcio.medido
-                if q.calcio.branco is not None:
-                    bancada.ca_branco = q.calcio.branco
-            if q.magnesio is not None:
-                if q.magnesio.medido is not None:
-                    bancada.mg_medido = q.magnesio.medido
-                if q.magnesio.branco is not None:
-                    bancada.mg_branco = q.magnesio.branco
-            if q.aluminio is not None:
-                if q.aluminio.medido is not None:
-                    bancada.al_medido = q.aluminio.medido
-                if q.aluminio.branco is not None:
-                    bancada.al_branco = q.aluminio.branco
-            if q.acidezPotencial is not None:
-                if q.acidezPotencial.medido is not None:
-                    bancada.h_al_medido = q.acidezPotencial.medido
-                if q.acidezPotencial.branco is not None:
-                    bancada.h_al_branco = q.acidezPotencial.branco
-
-        # Atualizações Incrementais da Granulometria
-        if payload.granulometria is not None:
-            g = payload.granulometria
-            if g.tfsa is not None:
-                bancada.tfsa = g.tfsa
-            if g.areiaBecker is not None:
-                bancada.areia_becker = g.areiaBecker
-            if g.areiaBeckerVazio is not None:
-                bancada.areia_vazio = g.areiaBeckerVazio
-            if g.argilaBecker is not None:
-                bancada.argila_becker = g.argilaBecker
-            if g.argilaBeckerVazio is not None:
-                bancada.argila_vazio = g.argilaBeckerVazio
-            if g.naohBecker is not None:
-                bancada.naoh_becker = g.naohBecker
-            if g.naohBeckerVazio is not None:
-                bancada.naoh_vazio = g.naohBeckerVazio
-
-        # Atualizações da Curva de Calibração
-        if payload.calibracao is not None:
-            c = payload.calibracao
-            if c.a is not None:
-                bancada.calib_a = c.a
-            if c.b is not None:
-                bancada.calib_b = c.b
-            if c.r2 is not None:
-                bancada.calib_r2 = c.r2
-            if c.pontos is not None:
-                bancada.calib_pontos = [p.model_dump() for p in c.pontos]
+            AnaliseService._raise_conflito_concorrencia()
 
         agora = datetime.now(timezone.utc)
-        bancada.atualizado_em = agora
+        novo_status = (
+            "EM_ANALISE"
+            if laudo.status in ("PENDENTE", "AGUARDANDO_HOMOLOGACAO")
+            else laudo.status
+        )
+        atualizado_por = usuario.get("email") or usuario.get("sub") or "analista"
+        nova_versao = payload.versaoEsperada + 1
 
-        # Transição de Status e Versionamento
-        if laudo.status in ("PENDENTE", "AGUARDANDO_HOMOLOGACAO"):
-            laudo.status = "EM_ANALISE"
+        try:
+            stmt_update = (
+                update(Laudo)
+                .where(
+                    Laudo.id == laudo.id,
+                    Laudo.versao == payload.versaoEsperada,
+                    Laudo.status != "CONCLUIDO",
+                )
+                .values(
+                    status=novo_status,
+                    versao=nova_versao,
+                    atualizado_em=agora,
+                    atualizado_por=atualizado_por,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            res_update = await db.execute(stmt_update)
+            if res_update.rowcount == 0:
+                await db.rollback()
+                AnaliseService._raise_conflito_concorrencia()
 
-        laudo.versao += 1
-        laudo.atualizado_em = agora
-        laudo.atualizado_por = usuario.get("email") or usuario.get("sub") or "analista"
+            bancada = laudo.bancada
+            if not bancada:
+                bancada = AnaliseBancada(laudo_id=laudo.id)
+                db.add(bancada)
 
-        await db.commit()
-        await db.refresh(laudo)
+            # Atualizações Incrementais da Química
+            if payload.quimica is not None:
+                q = payload.quimica
+                if q.ph is not None:
+                    bancada.ph = q.ph
+                if q.fosforoAbsBruta is not None:
+                    bancada.fosforo_abs = q.fosforoAbsBruta
+                if q.sodioMgL is not None:
+                    bancada.sodio_mg_l = q.sodioMgL
+                if q.potassioMgL is not None:
+                    bancada.potassio_mg_l = q.potassioMgL
+                if q.calcio is not None:
+                    if q.calcio.medido is not None:
+                        bancada.ca_medido = q.calcio.medido
+                    if q.calcio.branco is not None:
+                        bancada.ca_branco = q.calcio.branco
+                if q.magnesio is not None:
+                    if q.magnesio.medido is not None:
+                        bancada.mg_medido = q.magnesio.medido
+                    if q.magnesio.branco is not None:
+                        bancada.mg_branco = q.magnesio.branco
+                if q.aluminio is not None:
+                    if q.aluminio.medido is not None:
+                        bancada.al_medido = q.aluminio.medido
+                    if q.aluminio.branco is not None:
+                        bancada.al_branco = q.aluminio.branco
+                if q.acidezPotencial is not None:
+                    if q.acidezPotencial.medido is not None:
+                        bancada.h_al_medido = q.acidezPotencial.medido
+                    if q.acidezPotencial.branco is not None:
+                        bancada.h_al_branco = q.acidezPotencial.branco
+
+            # Atualizações Incrementais da Granulometria
+            if payload.granulometria is not None:
+                g = payload.granulometria
+                if g.tfsa is not None:
+                    bancada.tfsa = g.tfsa
+                if g.areiaBecker is not None:
+                    bancada.areia_becker = g.areiaBecker
+                if g.areiaBeckerVazio is not None:
+                    bancada.areia_vazio = g.areiaBeckerVazio
+                if g.argilaBecker is not None:
+                    bancada.argila_becker = g.argilaBecker
+                if g.argilaBeckerVazio is not None:
+                    bancada.argila_vazio = g.argilaBeckerVazio
+                if g.naohBecker is not None:
+                    bancada.naoh_becker = g.naohBecker
+                if g.naohBeckerVazio is not None:
+                    bancada.naoh_vazio = g.naohBeckerVazio
+
+            # Atualizações da Curva de Calibração
+            if payload.calibracao is not None:
+                c = payload.calibracao
+                if c.a is not None:
+                    bancada.calib_a = c.a
+                if c.b is not None:
+                    bancada.calib_b = c.b
+                if c.r2 is not None:
+                    bancada.calib_r2 = c.r2
+                if c.pontos is not None:
+                    bancada.calib_pontos = [p.model_dump() for p in c.pontos]
+
+            bancada.atualizado_em = agora
+            await db.commit()
+        except (IntegrityError, StaleDataError) as err:
+            await db.rollback()
+            AnaliseService._raise_conflito_concorrencia()
+            raise AssertionError("unreachable") from err
+        except OperationalError as err:
+            await db.rollback()
+            if AnaliseService._is_erro_lock_concorrencia(err):
+                AnaliseService._raise_conflito_concorrencia()
+            raise
 
         return RascunhoSalvoResponse(
             sucesso=True,
             mensagem="Rascunho salvo com sucesso.",
             dados=RascunhoSalvoDataSchema(
                 protocolo=laudo.protocolo,
-                status=laudo.status,
-                novaVersao=laudo.versao,
+                status=novo_status,
+                novaVersao=nova_versao,
                 salvoEm=agora.isoformat(),
             ),
         )
@@ -544,14 +588,7 @@ class AnaliseService:
 
         # Concorrência Otimista
         if laudo.versao != payload.versaoEsperada:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "sucesso": False,
-                    "mensagem": "Conflito de edição: a análise foi atualizada por outro analista ou aba. Recarregue os dados mais recentes.",
-                    "codigoErro": "CONFLITO_CONCORRENCIA",
-                },
-            )
+            AnaliseService._raise_conflito_concorrencia()
 
         # Validação de Domínio e Completude Essencial (400 Bad Request)
         erros: list[str] = []
@@ -645,97 +682,129 @@ class AnaliseService:
                 },
             )
 
-        # Persistência na Bancada
-        bancada = laudo.bancada
-        if not bancada:
-            bancada = AnaliseBancada(laudo_id=laudo.id)
-            db.add(bancada)
-
-        bancada.ph = payload.quimica.ph
-        bancada.fosforo_abs = payload.quimica.fosforoAbsBruta
-        bancada.sodio_mg_l = payload.quimica.sodioMgL
-        bancada.potassio_mg_l = payload.quimica.potassioMgL
-        bancada.ca_medido = payload.quimica.calcio.medido
-        bancada.ca_branco = payload.quimica.calcio.branco
-        bancada.mg_medido = payload.quimica.magnesio.medido
-        bancada.mg_branco = payload.quimica.magnesio.branco
-        bancada.al_medido = payload.quimica.aluminio.medido
-        bancada.al_branco = payload.quimica.aluminio.branco
-        bancada.h_al_medido = payload.quimica.acidezPotencial.medido
-        bancada.h_al_branco = payload.quimica.acidezPotencial.branco
-
-        bancada.tfsa = payload.granulometria.tfsa
-        bancada.areia_becker = payload.granulometria.areiaBecker
-        bancada.areia_vazio = payload.granulometria.areiaBeckerVazio
-        bancada.argila_becker = payload.granulometria.argilaBecker
-        bancada.argila_vazio = payload.granulometria.argilaBeckerVazio
-        bancada.naoh_becker = payload.granulometria.naohBecker
-        bancada.naoh_vazio = payload.granulometria.naohBeckerVazio
-
-        bancada.calib_a = payload.calibracao.a
-        bancada.calib_b = payload.calibracao.b
-        bancada.calib_r2 = payload.calibracao.r2
-        if payload.calibracao.pontos:
-            bancada.calib_pontos = [p.model_dump() for p in payload.calibracao.pontos]
-
         agora = datetime.now(timezone.utc)
-        bancada.atualizado_em = agora
+        atualizado_por = usuario.get("email") or usuario.get("sub") or "analista"
+        nova_versao = payload.versaoEsperada + 1
 
-        # Persistência nos Resultados Calculados
-        res_calc = laudo.resultado_calculado
-        if not res_calc:
-            res_calc = ResultadoCalculado(
-                laudo_id=laudo.id,
-                soma_bases=0,
-                ctc_efetiva=0,
-                ctc_potencial=0,
-                saturacao_bases_v=0,
-                saturacao_al_m=0,
-                pct_areia=0,
-                pct_silte=0,
-                pct_argila=0,
-                classe_textural="",
-                fosforo_mg_dm3=0,
+        try:
+            stmt_update = (
+                update(Laudo)
+                .where(
+                    Laudo.id == laudo.id,
+                    Laudo.versao == payload.versaoEsperada,
+                    Laudo.status != "CONCLUIDO",
+                )
+                .values(
+                    status="AGUARDANDO_HOMOLOGACAO",
+                    versao=nova_versao,
+                    atualizado_em=agora,
+                    atualizado_por=atualizado_por,
+                )
+                .execution_options(synchronize_session=False)
             )
-            db.add(res_calc)
+            res_update = await db.execute(stmt_update)
+            if res_update.rowcount == 0:
+                await db.rollback()
+                AnaliseService._raise_conflito_concorrencia()
 
-        res_calc.soma_bases = round(sortivo["somaBases"], 4)
-        res_calc.ctc_efetiva = round(sortivo["ctcEfetiva"], 4)
-        res_calc.ctc_potencial = round(sortivo["ctcPotencial"], 4)
-        res_calc.saturacao_bases_v = round(sortivo["saturacaoBases"], 2)
-        res_calc.saturacao_al_m = round(sortivo["saturacaoAluminio"], 2)
-        res_calc.relacao_ca_mg = (
-            round(sortivo["relacaoCaMg"], 2)
-            if sortivo["relacaoCaMg"] is not None
-            else None
-        )
-        res_calc.relacao_ca_k = (
-            round(sortivo["relacaoCaK"], 2)
-            if sortivo["relacaoCaK"] is not None
-            else None
-        )
-        res_calc.relacao_mg_k = (
-            round(sortivo["relacaoMgK"], 2)
-            if sortivo["relacaoMgK"] is not None
-            else None
-        )
+            # Persistência na Bancada
+            bancada = laudo.bancada
+            if not bancada:
+                bancada = AnaliseBancada(laudo_id=laudo.id)
+                db.add(bancada)
 
-        res_calc.pct_areia = round(granulo["pctAreia"], 2)
-        res_calc.pct_silte = round(granulo["pctSilte"], 2)
-        res_calc.pct_argila = round(granulo["pctArgila"], 2)
-        res_calc.classe_textural = classe_textura
+            bancada.ph = payload.quimica.ph
+            bancada.fosforo_abs = payload.quimica.fosforoAbsBruta
+            bancada.sodio_mg_l = payload.quimica.sodioMgL
+            bancada.potassio_mg_l = payload.quimica.potassioMgL
+            bancada.ca_medido = payload.quimica.calcio.medido
+            bancada.ca_branco = payload.quimica.calcio.branco
+            bancada.mg_medido = payload.quimica.magnesio.medido
+            bancada.mg_branco = payload.quimica.magnesio.branco
+            bancada.al_medido = payload.quimica.aluminio.medido
+            bancada.al_branco = payload.quimica.aluminio.branco
+            bancada.h_al_medido = payload.quimica.acidezPotencial.medido
+            bancada.h_al_branco = payload.quimica.acidezPotencial.branco
 
-        res_calc.fosforo_mg_dm3 = round(fosforo_final, 4)
-        res_calc.calculado_em = agora
+            bancada.tfsa = payload.granulometria.tfsa
+            bancada.areia_becker = payload.granulometria.areiaBecker
+            bancada.areia_vazio = payload.granulometria.areiaBeckerVazio
+            bancada.argila_becker = payload.granulometria.argilaBecker
+            bancada.argila_vazio = payload.granulometria.argilaBeckerVazio
+            bancada.naoh_becker = payload.granulometria.naohBecker
+            bancada.naoh_vazio = payload.granulometria.naohBeckerVazio
 
-        # Transição de Status e Versionamento
-        laudo.status = "AGUARDANDO_HOMOLOGACAO"
-        laudo.versao += 1
-        laudo.atualizado_em = agora
-        laudo.atualizado_por = usuario.get("email") or usuario.get("sub") or "analista"
+            bancada.calib_a = payload.calibracao.a
+            bancada.calib_b = payload.calibracao.b
+            bancada.calib_r2 = payload.calibracao.r2
+            if payload.calibracao.pontos:
+                bancada.calib_pontos = [p.model_dump() for p in payload.calibracao.pontos]
 
-        await db.commit()
-        await db.refresh(laudo)
+            bancada.atualizado_em = agora
+
+            # Persistência nos Resultados Calculados (upsert defensivo)
+            res_calc = laudo.resultado_calculado
+            if not res_calc:
+                stmt_res = select(ResultadoCalculado).where(
+                    ResultadoCalculado.laudo_id == laudo.id
+                )
+                res_existing = await db.execute(stmt_res)
+                res_calc = res_existing.scalar_one_or_none()
+            if not res_calc:
+                res_calc = ResultadoCalculado(
+                    laudo_id=laudo.id,
+                    soma_bases=0,
+                    ctc_efetiva=0,
+                    ctc_potencial=0,
+                    saturacao_bases_v=0,
+                    saturacao_al_m=0,
+                    pct_areia=0,
+                    pct_silte=0,
+                    pct_argila=0,
+                    classe_textural="",
+                    fosforo_mg_dm3=0,
+                )
+                db.add(res_calc)
+
+            res_calc.soma_bases = round(sortivo["somaBases"], 4)
+            res_calc.ctc_efetiva = round(sortivo["ctcEfetiva"], 4)
+            res_calc.ctc_potencial = round(sortivo["ctcPotencial"], 4)
+            res_calc.saturacao_bases_v = round(sortivo["saturacaoBases"], 2)
+            res_calc.saturacao_al_m = round(sortivo["saturacaoAluminio"], 2)
+            res_calc.relacao_ca_mg = (
+                round(sortivo["relacaoCaMg"], 2)
+                if sortivo["relacaoCaMg"] is not None
+                else None
+            )
+            res_calc.relacao_ca_k = (
+                round(sortivo["relacaoCaK"], 2)
+                if sortivo["relacaoCaK"] is not None
+                else None
+            )
+            res_calc.relacao_mg_k = (
+                round(sortivo["relacaoMgK"], 2)
+                if sortivo["relacaoMgK"] is not None
+                else None
+            )
+
+            res_calc.pct_areia = round(granulo["pctAreia"], 2)
+            res_calc.pct_silte = round(granulo["pctSilte"], 2)
+            res_calc.pct_argila = round(granulo["pctArgila"], 2)
+            res_calc.classe_textural = classe_textura
+
+            res_calc.fosforo_mg_dm3 = round(fosforo_final, 4)
+            res_calc.calculado_em = agora
+
+            await db.commit()
+        except (IntegrityError, StaleDataError) as err:
+            await db.rollback()
+            AnaliseService._raise_conflito_concorrencia()
+            raise AssertionError("unreachable") from err
+        except OperationalError as err:
+            await db.rollback()
+            if AnaliseService._is_erro_lock_concorrencia(err):
+                AnaliseService._raise_conflito_concorrencia()
+            raise
 
         calculos_oficiais = CalculosOficiaisSchema(
             valoresLiquidos={
@@ -794,11 +863,11 @@ class AnaliseService:
             mensagem="Dados processados e cálculos consolidados com sucesso. Amostra pronta para homologação.",
             dados=ProcessarAnaliseDataSchema(
                 protocolo=laudo.protocolo,
-                status=laudo.status,
-                novaVersao=laudo.versao,
+                status="AGUARDANDO_HOMOLOGACAO",
+                novaVersao=nova_versao,
                 calculosOficiais=calculos_oficiais,
                 processadoEm=agora.isoformat(),
-                processadoPor=laudo.atualizado_por,
+                processadoPor=atualizado_por,
             ),
         )
 
@@ -835,15 +904,12 @@ class AnaliseService:
 
         AnaliseService._validar_acesso_laudo(laudo, usuario)
 
+        msg_conflito_homologar = (
+            "Conflito de versão: a análise foi alterada em outra aba ou sessão. "
+            "Recarregue os dados antes de homologar."
+        )
         if laudo.versao != payload.versaoEsperada:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "sucesso": False,
-                    "mensagem": "Conflito de versão: a análise foi alterada em outra aba ou sessão. Recarregue os dados antes de homologar.",
-                    "codigoErro": "CONFLITO_CONCORRENCIA",
-                },
-            )
+            AnaliseService._raise_conflito_concorrencia(msg_conflito_homologar)
 
         if laudo.status != "AGUARDANDO_HOMOLOGACAO":
             raise HTTPException(
@@ -866,30 +932,55 @@ class AnaliseService:
         responsavel_crea = (
             laudo.analista_crea or usuario.get("responsavelCrea") or usuario.get("crea")
         )
+        nova_versao = payload.versaoEsperada + 1
 
-        laudo.status = "CONCLUIDO"
-        laudo.versao += 1
-        laudo.analista_nome = responsavel_nome
-        laudo.analista_crea = responsavel_crea
-        laudo.homologado_em = agora
-        laudo.homologado_por = analista_email
-        laudo.atualizado_em = agora
-        laudo.atualizado_por = analista_email
+        try:
+            stmt_update = (
+                update(Laudo)
+                .where(
+                    Laudo.id == laudo.id,
+                    Laudo.versao == payload.versaoEsperada,
+                    Laudo.status == "AGUARDANDO_HOMOLOGACAO",
+                )
+                .values(
+                    status="CONCLUIDO",
+                    versao=nova_versao,
+                    analista_nome=responsavel_nome,
+                    analista_crea=responsavel_crea,
+                    homologado_em=agora,
+                    homologado_por=analista_email,
+                    atualizado_em=agora,
+                    atualizado_por=analista_email,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            res_update = await db.execute(stmt_update)
+            if res_update.rowcount == 0:
+                await db.rollback()
+                AnaliseService._raise_conflito_concorrencia(msg_conflito_homologar)
 
-        await db.commit()
-        await db.refresh(laudo)
+            await db.commit()
+        except (IntegrityError, StaleDataError) as err:
+            await db.rollback()
+            AnaliseService._raise_conflito_concorrencia(msg_conflito_homologar)
+            raise AssertionError("unreachable") from err
+        except OperationalError as err:
+            await db.rollback()
+            if AnaliseService._is_erro_lock_concorrencia(err):
+                AnaliseService._raise_conflito_concorrencia(msg_conflito_homologar)
+            raise
 
         return HomologarLaudoResponse(
             sucesso=True,
             mensagem="Laudo homologado e liberado para consulta com sucesso.",
             dados=HomologarLaudoDataSchema(
                 protocolo=laudo.protocolo,
-                status=laudo.status,
-                novaVersao=laudo.versao,
+                status="CONCLUIDO",
+                novaVersao=nova_versao,
                 homologadoEm=agora.isoformat(),
-                homologadoPor=laudo.homologado_por,
+                homologadoPor=analista_email,
                 temPdfDisponivel=True,
-                responsavelNome=laudo.analista_nome,
-                responsavelCrea=laudo.analista_crea,
+                responsavelNome=responsavel_nome,
+                responsavelCrea=responsavel_crea,
             ),
         )
