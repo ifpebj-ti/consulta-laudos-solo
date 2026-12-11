@@ -3,6 +3,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from src.core.validators import normalizar_e_validar_cpf, normalizar_e_validar_protocolo
+
 NumeroFinito = Annotated[float, Field(allow_inf_nan=False, ge=-1e6, le=1e6)]
 
 
@@ -184,9 +186,7 @@ class ProcessarAnaliseResponse(BaseModel):
 
 # Schemas para Cadastro de Nova Amostra (Laudo)
 class CriarLaudoInput(BaseModel):
-    protocolo: str = Field(
-        ..., min_length=3, max_length=32, pattern=r"^[A-Za-z0-9._-]+$"
-    )
+    protocolo: str = Field(..., min_length=8, max_length=30)
     cpf_cliente: str = Field(..., min_length=11, max_length=14)
     cliente_nome: str = Field(..., min_length=2, max_length=255)
     propriedade: str = Field(..., min_length=2, max_length=255)
@@ -207,10 +207,12 @@ class CriarLaudoInput(BaseModel):
     @field_validator("protocolo")
     @classmethod
     def validar_protocolo(cls, v: str) -> str:
-        limpo = v.strip().upper()
-        if ".." in limpo:
-            raise ValueError("Protocolo inválido.")
-        return limpo
+        return normalizar_e_validar_protocolo(v)
+
+    @field_validator("cpf_cliente")
+    @classmethod
+    def validar_cpf(cls, v: str) -> str:
+        return normalizar_e_validar_cpf(v)
 
 
 class CriarLaudoDataSchema(BaseModel):

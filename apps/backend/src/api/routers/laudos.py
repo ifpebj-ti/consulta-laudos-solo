@@ -1,6 +1,5 @@
 import asyncio
 import os
-import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
@@ -8,7 +7,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.api.deps import authorize_laudo_access, pdf_download_semaphore
+from src.api.deps import (
+    authorize_laudo_access,
+    pdf_download_semaphore,
+    validar_protocolo_path,
+)
 from src.core.config import settings
 from src.core.database import get_db
 from src.core.limiter import limiter
@@ -20,44 +23,22 @@ from src.services.pdf_service import PdfService
 
 router = APIRouter(prefix="/laudos", tags=["Laudos"])
 
-# Regex para validação estrita do formato de protocolo (apenas alfanuméricos, ponto, sublinhado e hífen)
-PROTOCOLO_REGEX = re.compile(r"^[A-Z0-9._-]{3,32}$")
-
-
-def _validar_formato_protocolo(protocolo: str) -> str:
-    clean_protocolo = protocolo.strip().upper()
-    if (
-        not PROTOCOLO_REGEX.fullmatch(clean_protocolo)
-        or ".." in clean_protocolo
-        or "/" in clean_protocolo
-        or "\\" in clean_protocolo
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "sucesso": False,
-                "mensagem": "Protocolo com caracteres inválidos.",
-            },
-        )
-    return clean_protocolo
-
 
 @router.get("/{protocolo}", response_model=SituacaoLaudoResponse)
 @limiter.limit("30/minute")
 async def consultar_situacao_laudo(
     request: Request,
-    protocolo: str,
     user: dict = Depends(authorize_laudo_access),
+    protocolo: str = Depends(validar_protocolo_path),
     db: AsyncSession = Depends(get_db),
 ):
     """
     Retorna a situação atualizada do laudo para acompanhamento pelo cliente, analista ou administrador.
     """
-    clean_protocolo = _validar_formato_protocolo(protocolo)
     stmt = (
         select(Laudo)
         .options(selectinload(Laudo.bancada), selectinload(Laudo.resultado_calculado))
-        .where(func.upper(Laudo.protocolo) == clean_protocolo)
+        .where(func.upper(Laudo.protocolo) == protocolo)
     )
     res = await db.execute(stmt)
     laudo = res.scalar_one_or_none()
@@ -80,8 +61,8 @@ async def consultar_situacao_laudo(
 @limiter.limit("10/minute")
 async def baixar_pdf_laudo(
     request: Request,
-    protocolo: str,
     user: dict = Depends(authorize_laudo_access),
+    protocolo: str = Depends(validar_protocolo_path),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -93,7 +74,7 @@ async def baixar_pdf_laudo(
     - DoS: Semáforo assíncrono com timeout + geração em threadpool para não bloquear o event loop.
     - Rate Limit: 10 downloads/minuto por IP.
     """
-    clean_protocolo = _validar_formato_protocolo(protocolo)
+    clean_protocolo = protocolo
 
     # 1. Consulta o laudo no banco de dados para geração do PDF sob demanda
     stmt = (

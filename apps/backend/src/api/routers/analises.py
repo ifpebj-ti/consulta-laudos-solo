@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import require_role
+from src.api.deps import get_current_user, require_role, validar_protocolo_path
 from src.core.database import get_db
 from src.core.limiter import limiter
 from src.schemas.analise import (
@@ -69,7 +69,8 @@ async def criar_laudo(
 @limiter.limit("60/minute")
 async def obter_analise(
     request: Request,
-    protocolo: str,
+    _auth_user: dict = Depends(get_current_user),
+    protocolo: str = Depends(validar_protocolo_path),
     user: dict = Depends(require_role(("ANALISTA", "AUXILIAR", "POWER_USER"))),
     db: AsyncSession = Depends(get_db),
 ):
@@ -89,8 +90,9 @@ async def obter_analise(
 @limiter.limit("60/minute")
 async def salvar_rascunho(
     request: Request,
-    protocolo: str,
     payload: RascunhoAnaliseInput,
+    _auth_user: dict = Depends(get_current_user),
+    protocolo: str = Depends(validar_protocolo_path),
     user: dict = Depends(require_role(("ANALISTA", "AUXILIAR", "POWER_USER"))),
     db: AsyncSession = Depends(get_db),
 ):
@@ -116,8 +118,9 @@ async def salvar_rascunho(
 @limiter.limit("20/minute")
 async def processar_analise(
     request: Request,
-    protocolo: str,
     payload: ProcessarAnaliseInput,
+    _auth_user: dict = Depends(get_current_user),
+    protocolo: str = Depends(validar_protocolo_path),
     user: dict = Depends(require_role(("ANALISTA", "AUXILIAR", "POWER_USER"))),
     db: AsyncSession = Depends(get_db),
 ):
@@ -143,8 +146,9 @@ async def processar_analise(
 @limiter.limit("20/minute")
 async def homologar_laudo(
     request: Request,
-    protocolo: str,
     payload: HomologarLaudoInput,
+    _auth_user: dict = Depends(get_current_user),
+    protocolo: str = Depends(validar_protocolo_path),
     user: dict = Depends(require_role(("ANALISTA", "POWER_USER"))),
     db: AsyncSession = Depends(get_db),
 ):
