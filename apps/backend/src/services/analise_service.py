@@ -69,9 +69,7 @@ class AnaliseService:
     def _is_erro_lock_concorrencia(err: OperationalError) -> bool:
         texto = str(err).lower()
         return (
-            "locked" in texto
-            or "deadlock" in texto
-            or "could not serialize" in texto
+            "locked" in texto or "deadlock" in texto or "could not serialize" in texto
         )
 
     @staticmethod
@@ -738,7 +736,9 @@ class AnaliseService:
             bancada.calib_b = payload.calibracao.b
             bancada.calib_r2 = payload.calibracao.r2
             if payload.calibracao.pontos:
-                bancada.calib_pontos = [p.model_dump() for p in payload.calibracao.pontos]
+                bancada.calib_pontos = [
+                    p.model_dump() for p in payload.calibracao.pontos
+                ]
 
             bancada.atualizado_em = agora
 
