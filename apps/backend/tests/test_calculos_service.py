@@ -1,6 +1,7 @@
 import pytest
 
 from src.services.calculos_service import (
+    calcular_acidez_potencial,
     calcular_complexo_sortivo,
     calcular_concentracao_fosforo,
     calcular_granulometria,
@@ -36,10 +37,14 @@ def test_regressao_linear_vazia():
 def test_concentracao_fosforo():
     coef = {"a": 0.033, "b": 0.019, "r2": 0.9998}
     leitura = 0.612
-    res = calcular_concentracao_fosforo(leitura, coef, fator_diluicao=1.0)
-    assert res is not None
-    assert res["curva"] == pytest.approx(179.6969, rel=1e-3)
-    assert res["fosforo"] == pytest.approx(179.6969, rel=1e-3)
+    res_padrao = calcular_concentracao_fosforo(leitura, coef)
+    assert res_padrao is not None
+    assert res_padrao["curva"] == pytest.approx(179.6969, rel=1e-3)
+    assert res_padrao["fosforo"] == pytest.approx(1796.9696, rel=1e-3)
+
+    res_custom = calcular_concentracao_fosforo(leitura, coef, fator_diluicao=1.0)
+    assert res_custom is not None
+    assert res_custom["fosforo"] == pytest.approx(179.6969, rel=1e-3)
 
     # Coeficiente a = 0 deve retornar None
     res_zero = calcular_concentracao_fosforo(leitura, {"a": 0.0, "b": 0.0, "r2": 0.0})
@@ -49,6 +54,8 @@ def test_concentracao_fosforo():
 def test_valores_liquidos_e_conversoes():
     assert calcular_valor_liquido(2.1, 0.0) == 2.1
     assert calcular_valor_liquido(2.5, 0.4) == 2.1
+    assert calcular_acidez_potencial(3.2, 0.0) == pytest.approx(3.2)
+    assert calcular_acidez_potencial(3.2, 0.2, fator=1.05) == pytest.approx(3.16)
 
     na_cmolc = converter_na_para_cmolc(12.0)
     k_cmolc = converter_k_para_cmolc(45.0)

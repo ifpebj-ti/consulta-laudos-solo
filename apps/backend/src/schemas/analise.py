@@ -23,16 +23,21 @@ class CampoComBrancoSchema(BaseModel):
     branco: NumeroFinito | None = 0.0
 
 
+class CampoComFatorSchema(CampoComBrancoSchema):
+    fator: NumeroFinito | None = 1.0
+
+
 # Schemas para Rascunho (Parcial/Opcional)
 class QuimicaRascunhoSchema(BaseModel):
     ph: NumeroFinito | None = None
     fosforoAbsBruta: NumeroFinito | None = None
+    fatorDiluicaoFosforo: NumeroFinito | None = None
     sodioMgL: NumeroFinito | None = None
     potassioMgL: NumeroFinito | None = None
     calcio: CampoComBrancoSchema | None = None
     magnesio: CampoComBrancoSchema | None = None
     aluminio: CampoComBrancoSchema | None = None
-    acidezPotencial: CampoComBrancoSchema | None = None
+    acidezPotencial: CampoComFatorSchema | None = None
 
 
 class GranulometriaRascunhoSchema(BaseModel):
@@ -58,15 +63,20 @@ class CampoComBrancoObrigatorio(BaseModel):
     branco: NumeroFinito = 0.0
 
 
+class CampoComFatorObrigatorio(CampoComBrancoObrigatorio):
+    fator: NumeroFinito = 1.0
+
+
 class QuimicaProcessarSchema(BaseModel):
     ph: NumeroFinito
     fosforoAbsBruta: NumeroFinito
+    fatorDiluicaoFosforo: NumeroFinito = 10.0
     sodioMgL: NumeroFinito
     potassioMgL: NumeroFinito
     calcio: CampoComBrancoObrigatorio
     magnesio: CampoComBrancoObrigatorio
     aluminio: CampoComBrancoObrigatorio
-    acidezPotencial: CampoComBrancoObrigatorio
+    acidezPotencial: CampoComFatorObrigatorio
 
 
 class GranulometriaProcessarSchema(BaseModel):

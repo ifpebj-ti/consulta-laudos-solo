@@ -11,6 +11,9 @@ Executa cálculos agronômicos oficiais de bancada:
 
 from typing import Any
 
+FATOR_DILUICAO_FOSFORO_PADRAO = 10.0
+FATOR_NAOH_PADRAO = 1.0
+
 
 def calcular_regressao_linear(pontos: list[dict[str, float]]) -> dict[str, float]:
     """Regressão linear por mínimos quadrados: y = a·x + b."""
@@ -38,7 +41,7 @@ def calcular_regressao_linear(pontos: list[dict[str, float]]) -> dict[str, float
 def calcular_concentracao_fosforo(
     leitura_amostra: float,
     coef: dict[str, float],
-    fator_diluicao: float = 1.0,
+    fator_diluicao: float = FATOR_DILUICAO_FOSFORO_PADRAO,
 ) -> dict[str, float] | None:
     """A partir da leitura de absorbância da amostra (y) e da reta de calibração, obtém a concentração de Fósforo."""
     a = coef.get("a", 0.0)
@@ -55,6 +58,13 @@ def calcular_concentracao_fosforo(
 def calcular_valor_liquido(medido: float, branco: float = 0.0) -> float:
     """Calcula o valor líquido subtraindo a leitura do branco."""
     return medido - branco
+
+
+def calcular_acidez_potencial(
+    medido: float, branco: float = 0.0, fator: float = FATOR_NAOH_PADRAO
+) -> float:
+    """Calcula a acidez potencial (H+Al) aplicando o fator de correção do NaOH antes de subtrair o branco."""
+    return medido * fator - branco
 
 
 def converter_na_para_cmolc(mg_por_litro: float) -> float:

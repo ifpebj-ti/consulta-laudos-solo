@@ -19,6 +19,7 @@ from src.schemas.analise import (
     CalculosOficiaisSchema,
     CalibracaoLinearSchema,
     CampoComBrancoSchema,
+    CampoComFatorSchema,
     CriarLaudoDataSchema,
     CriarLaudoInput,
     CriarLaudoResponse,
@@ -41,6 +42,9 @@ from src.schemas.analise import (
     RascunhoSalvoResponse,
 )
 from src.services.calculos_service import (
+    FATOR_DILUICAO_FOSFORO_PADRAO,
+    FATOR_NAOH_PADRAO,
+    calcular_acidez_potencial,
     calcular_complexo_sortivo,
     calcular_concentracao_fosforo,
     calcular_granulometria,
@@ -314,6 +318,11 @@ class AnaliseService:
             quimica=QuimicaRascunhoSchema(
                 ph=bancada.ph,
                 fosforoAbsBruta=bancada.fosforo_abs,
+                fatorDiluicaoFosforo=(
+                    bancada.fosforo_fator_diluicao
+                    if bancada.fosforo_fator_diluicao is not None
+                    else FATOR_DILUICAO_FOSFORO_PADRAO
+                ),
                 sodioMgL=bancada.sodio_mg_l,
                 potassioMgL=bancada.potassio_mg_l,
                 calcio=CampoComBrancoSchema(
@@ -325,8 +334,14 @@ class AnaliseService:
                 aluminio=CampoComBrancoSchema(
                     medido=bancada.al_medido, branco=bancada.al_branco or 0.0
                 ),
-                acidezPotencial=CampoComBrancoSchema(
-                    medido=bancada.h_al_medido, branco=bancada.h_al_branco or 0.0
+                acidezPotencial=CampoComFatorSchema(
+                    medido=bancada.h_al_medido,
+                    branco=bancada.h_al_branco or 0.0,
+                    fator=(
+                        bancada.h_al_fator
+                        if bancada.h_al_fator is not None
+                        else FATOR_NAOH_PADRAO
+                    ),
                 ),
             ),
             granulometria=GranulometriaRascunhoSchema(
@@ -466,6 +481,8 @@ class AnaliseService:
                     bancada.ph = q.ph
                 if q.fosforoAbsBruta is not None:
                     bancada.fosforo_abs = q.fosforoAbsBruta
+                if q.fatorDiluicaoFosforo is not None:
+                    bancada.fosforo_fator_diluicao = q.fatorDiluicaoFosforo
                 if q.sodioMgL is not None:
                     bancada.sodio_mg_l = q.sodioMgL
                 if q.potassioMgL is not None:
@@ -490,6 +507,8 @@ class AnaliseService:
                         bancada.h_al_medido = q.acidezPotencial.medido
                     if q.acidezPotencial.branco is not None:
                         bancada.h_al_branco = q.acidezPotencial.branco
+                    if q.acidezPotencial.fator is not None:
+                        bancada.h_al_fator = q.acidezPotencial.fator
 
             # Atualizações Incrementais da Granulometria
             if payload.granulometria is not None:
@@ -598,6 +617,14 @@ class AnaliseService:
             erros.append(
                 "A curva de calibração de fósforo deve ser aplicada antes do processamento com coeficiente angular diferente de zero."
             )
+        if payload.quimica.fatorDiluicaoFosforo <= 0:
+            erros.append(
+                "O campo 'quimica.fatorDiluicaoFosforo' deve ser maior que zero."
+            )
+        if payload.quimica.acidezPotencial.fator <= 0:
+            erros.append(
+                "O campo 'quimica.acidezPotencial.fator' (fator NaOH) deve ser maior que zero."
+            )
 
         if erros:
             raise HTTPException(
@@ -619,9 +646,10 @@ class AnaliseService:
         liq_al = calcular_valor_liquido(
             payload.quimica.aluminio.medido, payload.quimica.aluminio.branco
         )
-        liq_h_al = calcular_valor_liquido(
+        liq_h_al = calcular_acidez_potencial(
             payload.quimica.acidezPotencial.medido,
             payload.quimica.acidezPotencial.branco,
+            payload.quimica.acidezPotencial.fator,
         )
 
         na_cmolc = converter_na_para_cmolc(payload.quimica.sodioMgL)
@@ -656,7 +684,7 @@ class AnaliseService:
         fosforo_calc = calcular_concentracao_fosforo(
             leitura_amostra=payload.quimica.fosforoAbsBruta,
             coef={"a": payload.calibracao.a, "b": payload.calibracao.b},
-            fator_diluicao=1.0,
+            fator_diluicao=payload.quimica.fatorDiluicaoFosforo,
         )
         fosforo_final = fosforo_calc["fosforo"] if fosforo_calc else 0.0
 
@@ -713,6 +741,7 @@ class AnaliseService:
 
             bancada.ph = payload.quimica.ph
             bancada.fosforo_abs = payload.quimica.fosforoAbsBruta
+            bancada.fosforo_fator_diluicao = payload.quimica.fatorDiluicaoFosforo
             bancada.sodio_mg_l = payload.quimica.sodioMgL
             bancada.potassio_mg_l = payload.quimica.potassioMgL
             bancada.ca_medido = payload.quimica.calcio.medido
@@ -723,6 +752,7 @@ class AnaliseService:
             bancada.al_branco = payload.quimica.aluminio.branco
             bancada.h_al_medido = payload.quimica.acidezPotencial.medido
             bancada.h_al_branco = payload.quimica.acidezPotencial.branco
+            bancada.h_al_fator = payload.quimica.acidezPotencial.fator
 
             bancada.tfsa = payload.granulometria.tfsa
             bancada.areia_becker = payload.granulometria.areiaBecker
