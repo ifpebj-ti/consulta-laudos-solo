@@ -205,3 +205,49 @@ def test_processar_recusa_granulometria_fisicamente_impossivel_antes_de_persisti
     assert atual.status_code == 200
     assert atual.json()["dados"]["versao"] == versao
     assert atual.json()["dados"]["status"] == "EM_ANALISE"
+
+
+def test_lockout_consulta_publica_no_servidor(client):
+    # 3 falhas consecutivas com protocolos distintos a partir do mesmo IP
+    for i in range(3):
+        res_falha = client.post(
+            "/api/auth/cliente",
+            json={"protocolo": f"INEXISTENTE-00{i}", "cpf": "52998224725"},
+        )
+        assert res_falha.status_code == 401
+
+    # 4a tentativa (mesmo com dados válidos) deve ser bloqueada pelo lockout no servidor
+    res_bloqueio = client.post(
+        "/api/auth/cliente",
+        json={"protocolo": "20101.2306", "cpf": "52998224725"},
+    )
+    assert res_bloqueio.status_code == 429
+    assert res_bloqueio.json()["detail"]["codigoErro"] == "CONSULTA_BLOQUEADA"
+    assert int(res_bloqueio.headers["Retry-After"]) > 0
+
+
+def test_lockout_consulta_publica_limpa_apos_sucesso(client):
+    # 2 falhas -> 1 sucesso -> 2 falhas não dispara bloqueio
+    for i in range(2):
+        assert (
+            client.post(
+                "/api/auth/cliente",
+                json={"protocolo": f"INEXISTENTE-10{i}", "cpf": "52998224725"},
+            ).status_code
+            == 401
+        )
+
+    res_ok = client.post(
+        "/api/auth/cliente",
+        json={"protocolo": "20101.2306", "cpf": "52998224725"},
+    )
+    assert res_ok.status_code == 200
+
+    for i in range(2):
+        assert (
+            client.post(
+                "/api/auth/cliente",
+                json={"protocolo": f"INEXISTENTE-20{i}", "cpf": "52998224725"},
+            ).status_code
+            == 401
+        )
