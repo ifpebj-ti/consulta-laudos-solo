@@ -1,6 +1,15 @@
 import re
 
 PROTOCOLO_REGEX = re.compile(r"^[A-Z0-9.-]{8,30}$")
+_CONTROLE_E_BIDI_REGEX = re.compile(
+    r"[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]"
+)
+
+
+def sanitizar_texto_livre(texto: str) -> str:
+    """Remove caracteres de controle/bidi invisíveis e normaliza espaços para texto puro."""
+    limpo = _CONTROLE_E_BIDI_REGEX.sub(" ", texto)
+    return re.sub(r"\s+", " ", limpo).strip()
 
 
 def validar_digitos_cpf(cpf: str) -> bool:

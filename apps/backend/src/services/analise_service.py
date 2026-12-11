@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
+from src.core.validators import sanitizar_texto_livre
 from src.models.analise_bancada import AnaliseBancada
 from src.models.laudo import Laudo
 from src.models.resultado_calculado import ResultadoCalculado
@@ -183,9 +184,9 @@ class AnaliseService:
                 },
             )
 
-        # Sanitização de textos contra HTML/Script injection
-        nome_cliente = html.escape(payload.cliente_nome.strip())
-        propriedade = html.escape(payload.propriedade.strip())
+        # Sanitização de textos contra HTML/Script injection e spoofing tipográfico
+        nome_cliente = html.escape(sanitizar_texto_livre(payload.cliente_nome))
+        propriedade = html.escape(sanitizar_texto_livre(payload.propriedade))
         analista_email = usuario.get("email") or usuario.get("sub") or "analista"
         escopo_analista = (
             AnaliseService._obter_escopo_analista(usuario) or analista_email
@@ -201,32 +202,36 @@ class AnaliseService:
             cliente_nome=nome_cliente,
             propriedade=propriedade,
             localizacao=(
-                html.escape(payload.localizacao.strip())
+                html.escape(sanitizar_texto_livre(payload.localizacao))
                 if payload.localizacao
                 else None
             ),
             area_identificacao=(
-                html.escape(payload.areaIdentificacao.strip())
+                html.escape(sanitizar_texto_livre(payload.areaIdentificacao))
                 if payload.areaIdentificacao
                 else None
             ),
             area_hectares=(
-                html.escape(payload.areaHectares.strip())
+                html.escape(sanitizar_texto_livre(payload.areaHectares))
                 if payload.areaHectares
                 else None
             ),
             profundidade_coleta=(
-                html.escape(payload.profundidadeColeta.strip())
+                html.escape(sanitizar_texto_livre(payload.profundidadeColeta))
                 if payload.profundidadeColeta
                 else None
             ),
-            cultivo=html.escape(payload.cultivo.strip()) if payload.cultivo else None,
+            cultivo=(
+                html.escape(sanitizar_texto_livre(payload.cultivo))
+                if payload.cultivo
+                else None
+            ),
             data_recebimento=(
                 payload.dataRecebimento.isoformat() if payload.dataRecebimento else None
             ),
             tipo_analise=payload.tipoAnalise,
             cultura_existente=(
-                html.escape(payload.culturaExistente.strip())
+                html.escape(sanitizar_texto_livre(payload.culturaExistente))
                 if payload.culturaExistente
                 else None
             ),

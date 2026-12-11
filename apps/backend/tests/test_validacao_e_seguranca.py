@@ -251,3 +251,73 @@ def test_lockout_consulta_publica_limpa_apos_sucesso(client):
             ).status_code
             == 401
         )
+
+
+def test_higiene_health_headers_e_cors_acac(client):
+    res = client.get("/api/health", headers={"Origin": "https://evil.example"})
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok"}
+    assert "ambiente" not in res.json()
+    assert "x-xss-protection" not in {k.lower() for k in res.headers}
+    assert "access-control-allow-origin" not in {k.lower() for k in res.headers}
+    assert "access-control-allow-credentials" not in {k.lower() for k in res.headers}
+
+    res_ok = client.get("/api/health", headers={"Origin": "http://localhost:5173"})
+    assert res_ok.status_code == 200
+    assert res_ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    assert res_ok.headers.get("access-control-allow-credentials") == "true"
+
+
+def test_422_generico_em_producao(client, token_analista, monkeypatch):
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    res = client.patch(
+        "/api/laudos/LAB-2026-0142/analise/rascunho",
+        json={"versaoEsperada": 1, "quimica": {"ph": 99}},
+        headers={"Authorization": f"Bearer {token_analista}"},
+    )
+    assert res.status_code == 422
+    body = res.json()
+    assert body["codigoErro"] == "VALIDATION_ERROR"
+    assert "detail" not in body
+    assert "quimica" not in str(body)
+
+
+def test_sanitizacao_texto_livre_e_pdf_sem_spoofing(client, token_analista):
+    from datetime import datetime, timezone
+
+    from src.core.validators import sanitizar_texto_livre
+    from src.models.laudo import Laudo
+    from src.services.pdf_service import PdfService, _pdf_escape
+
+    assert sanitizar_texto_livre("João\u202e\n  da\tSilva\x00") == "João da Silva"
+    assert _pdf_escape("Fazenda &amp; \u202eSol\n") == "Fazenda &amp; Sol"
+
+    res = client.post(
+        "/api/laudos",
+        json={
+            "protocolo": "LAB-SANIT-2026",
+            "cpf_cliente": "52998224725",
+            "cliente_nome": "Maria\u202e\n  Silva",
+            "propriedade": "Fazenda\tBoa\u200bVista",
+        },
+        headers={"Authorization": f"Bearer {token_analista}"},
+    )
+    assert res.status_code == 201
+    assert res.json()["dados"]["cliente_nome"] == "Maria Silva"
+    assert res.json()["dados"]["propriedade"] == "Fazenda Boa Vista"
+
+    laudo_fake = Laudo(
+        protocolo="LAB-SANIT-2026",
+        cpf_cliente="52998224725",
+        cliente_nome="Maria\u202e Silva",
+        propriedade="Fazenda Boa Vista",
+        analista_nome="Dra. Carla",
+        analista_crea="CREA-PE 123456-D",
+        status="CONCLUIDO",
+        versao=2,
+        homologado_em=datetime.now(timezone.utc),
+    )
+    pdf_bytes = PdfService.gerar_pdf(laudo_fake, None, None)
+    assert pdf_bytes.startswith(b"%PDF-")
