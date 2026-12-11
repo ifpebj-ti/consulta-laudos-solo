@@ -1,41 +1,76 @@
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    field_validator,
+)
 
 from src.core.validators import normalizar_e_validar_cpf, normalizar_e_validar_protocolo
 
-NumeroFinito = Annotated[float, Field(allow_inf_nan=False, ge=-1e6, le=1e6)]
+NumeroEstrito = Annotated[
+    StrictInt | StrictFloat, Field(allow_inf_nan=False, ge=-1e6, le=1e6)
+]
+NumeroNaoNegativo = Annotated[
+    StrictInt | StrictFloat, Field(allow_inf_nan=False, ge=0.0, le=1e6)
+]
+NumeroPositivo = Annotated[
+    StrictInt | StrictFloat, Field(allow_inf_nan=False, gt=0.0, le=1e6)
+]
+NumeroPh = Annotated[
+    StrictInt | StrictFloat, Field(allow_inf_nan=False, ge=0.0, le=14.0)
+]
+NumeroR2 = Annotated[
+    StrictInt | StrictFloat, Field(allow_inf_nan=False, ge=0.0, le=1.0)
+]
+NumeroTfsa = Annotated[
+    StrictInt | StrictFloat, Field(allow_inf_nan=False, ge=0.0, le=1000.0)
+]
+VersaoInt = Annotated[StrictInt, Field(ge=1)]
 
 
 class PontoCalibracaoSchema(BaseModel):
-    x: NumeroFinito
-    y: NumeroFinito
+    model_config = ConfigDict(extra="forbid")
+
+    x: NumeroEstrito
+    y: NumeroEstrito
 
 
 class CalibracaoLinearSchema(BaseModel):
-    a: NumeroFinito | None = None
-    b: NumeroFinito | None = None
-    r2: NumeroFinito | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    a: NumeroEstrito | None = None
+    b: NumeroEstrito | None = None
+    r2: NumeroR2 | None = None
     pontos: list[PontoCalibracaoSchema] | None = Field(default=None, max_length=50)
 
 
 class CampoComBrancoSchema(BaseModel):
-    medido: NumeroFinito | None = None
-    branco: NumeroFinito | None = 0.0
+    model_config = ConfigDict(extra="forbid")
+
+    medido: NumeroNaoNegativo | None = None
+    branco: NumeroNaoNegativo | None = 0.0
 
 
 class CampoComFatorSchema(CampoComBrancoSchema):
-    fator: NumeroFinito | None = 1.0
+    model_config = ConfigDict(extra="forbid")
+
+    fator: NumeroPositivo | None = 1.0
 
 
 # Schemas para Rascunho (Parcial/Opcional)
 class QuimicaRascunhoSchema(BaseModel):
-    ph: NumeroFinito | None = None
-    fosforoAbsBruta: NumeroFinito | None = None
-    fatorDiluicaoFosforo: NumeroFinito | None = None
-    sodioMgL: NumeroFinito | None = None
-    potassioMgL: NumeroFinito | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    ph: NumeroPh | None = None
+    fosforoAbsBruta: NumeroNaoNegativo | None = None
+    fatorDiluicaoFosforo: NumeroPositivo | None = None
+    sodioMgL: NumeroNaoNegativo | None = None
+    potassioMgL: NumeroNaoNegativo | None = None
     calcio: CampoComBrancoSchema | None = None
     magnesio: CampoComBrancoSchema | None = None
     aluminio: CampoComBrancoSchema | None = None
@@ -43,17 +78,21 @@ class QuimicaRascunhoSchema(BaseModel):
 
 
 class GranulometriaRascunhoSchema(BaseModel):
-    tfsa: NumeroFinito | None = None
-    areiaBecker: NumeroFinito | None = None
-    areiaBeckerVazio: NumeroFinito | None = None
-    argilaBecker: NumeroFinito | None = None
-    argilaBeckerVazio: NumeroFinito | None = None
-    naohBecker: NumeroFinito | None = None
-    naohBeckerVazio: NumeroFinito | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    tfsa: NumeroTfsa | None = None
+    areiaBecker: NumeroNaoNegativo | None = None
+    areiaBeckerVazio: NumeroNaoNegativo | None = None
+    argilaBecker: NumeroNaoNegativo | None = None
+    argilaBeckerVazio: NumeroNaoNegativo | None = None
+    naohBecker: NumeroNaoNegativo | None = None
+    naohBeckerVazio: NumeroNaoNegativo | None = None
 
 
 class RascunhoAnaliseInput(BaseModel):
-    versaoEsperada: int
+    model_config = ConfigDict(extra="forbid")
+
+    versaoEsperada: VersaoInt
     quimica: QuimicaRascunhoSchema | None = None
     granulometria: GranulometriaRascunhoSchema | None = None
     calibracao: CalibracaoLinearSchema | None = None
@@ -61,20 +100,26 @@ class RascunhoAnaliseInput(BaseModel):
 
 # Schemas para Processamento Oficial
 class CampoComBrancoObrigatorio(BaseModel):
-    medido: NumeroFinito
-    branco: NumeroFinito = 0.0
+    model_config = ConfigDict(extra="forbid")
+
+    medido: NumeroNaoNegativo
+    branco: NumeroNaoNegativo = 0.0
 
 
 class CampoComFatorObrigatorio(CampoComBrancoObrigatorio):
-    fator: NumeroFinito = 1.0
+    model_config = ConfigDict(extra="forbid")
+
+    fator: NumeroPositivo = 1.0
 
 
 class QuimicaProcessarSchema(BaseModel):
-    ph: NumeroFinito
-    fosforoAbsBruta: NumeroFinito
-    fatorDiluicaoFosforo: NumeroFinito = 10.0
-    sodioMgL: NumeroFinito
-    potassioMgL: NumeroFinito
+    model_config = ConfigDict(extra="forbid")
+
+    ph: NumeroPh
+    fosforoAbsBruta: NumeroNaoNegativo
+    fatorDiluicaoFosforo: NumeroPositivo = 10.0
+    sodioMgL: NumeroNaoNegativo
+    potassioMgL: NumeroNaoNegativo
     calcio: CampoComBrancoObrigatorio
     magnesio: CampoComBrancoObrigatorio
     aluminio: CampoComBrancoObrigatorio
@@ -82,24 +127,30 @@ class QuimicaProcessarSchema(BaseModel):
 
 
 class GranulometriaProcessarSchema(BaseModel):
-    tfsa: NumeroFinito
-    areiaBecker: NumeroFinito
-    areiaBeckerVazio: NumeroFinito
-    argilaBecker: NumeroFinito
-    argilaBeckerVazio: NumeroFinito
-    naohBecker: NumeroFinito
-    naohBeckerVazio: NumeroFinito
+    model_config = ConfigDict(extra="forbid")
+
+    tfsa: NumeroTfsa
+    areiaBecker: NumeroNaoNegativo
+    areiaBeckerVazio: NumeroNaoNegativo
+    argilaBecker: NumeroNaoNegativo
+    argilaBeckerVazio: NumeroNaoNegativo
+    naohBecker: NumeroNaoNegativo
+    naohBeckerVazio: NumeroNaoNegativo
 
 
 class CalibracaoProcessarSchema(BaseModel):
-    a: NumeroFinito
-    b: NumeroFinito
-    r2: NumeroFinito
+    model_config = ConfigDict(extra="forbid")
+
+    a: NumeroEstrito
+    b: NumeroEstrito
+    r2: NumeroR2
     pontos: list[PontoCalibracaoSchema] | None = Field(default=None, max_length=50)
 
 
 class ProcessarAnaliseInput(BaseModel):
-    versaoEsperada: int
+    model_config = ConfigDict(extra="forbid")
+
+    versaoEsperada: VersaoInt
     quimica: QuimicaProcessarSchema
     granulometria: GranulometriaProcessarSchema
     calibracao: CalibracaoProcessarSchema
@@ -186,6 +237,8 @@ class ProcessarAnaliseResponse(BaseModel):
 
 # Schemas para Cadastro de Nova Amostra (Laudo)
 class CriarLaudoInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     protocolo: str = Field(..., min_length=8, max_length=30)
     cpf_cliente: str = Field(..., min_length=11, max_length=14)
     cliente_nome: str = Field(..., min_length=2, max_length=255)
@@ -260,7 +313,9 @@ class ListarLaudosResponse(BaseModel):
 
 
 class HomologarLaudoInput(BaseModel):
-    versaoEsperada: int
+    model_config = ConfigDict(extra="forbid")
+
+    versaoEsperada: VersaoInt
 
 
 class HomologarLaudoDataSchema(BaseModel):

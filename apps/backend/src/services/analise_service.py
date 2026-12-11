@@ -676,9 +676,32 @@ class AnaliseService:
             naoh_becker_vazio=payload.granulometria.naohBeckerVazio,
         )
 
-        classe_textura = classificar_textura(
-            granulo["pctAreia"], granulo["pctSilte"], granulo["pctArgila"]
+        pct_areia = granulo["pctAreia"]
+        pct_silte = granulo["pctSilte"]
+        pct_argila = granulo["pctArgila"]
+        fracoes_validas = (
+            pct_areia is not None
+            and pct_silte is not None
+            and pct_argila is not None
+            and all(
+                math.isfinite(f) and 0.0 <= f <= 100.0
+                for f in (pct_areia, pct_silte, pct_argila)
+            )
+            and abs((pct_areia + pct_silte + pct_argila) - 100.0) <= 1.0
         )
+        if not fracoes_validas:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "sucesso": False,
+                    "mensagem": "As pesagens da granulometria produziram frações fisicamente inválidas (cada fração deve estar entre 0% e 100% e a soma deve ser 100%).",
+                    "erros": [
+                        "Frações granulométricas fora do intervalo físico permitido (0% a 100%)."
+                    ],
+                },
+            )
+
+        classe_textura = classificar_textura(pct_areia, pct_silte, pct_argila)
 
         # 4. Fósforo
         fosforo_calc = calcular_concentracao_fosforo(
