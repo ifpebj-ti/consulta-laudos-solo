@@ -126,6 +126,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     """
     Serializa erros de validação 422 sem repassar valores brutos (como NaN/Infinity)
     que quebrariam json.dumps em Starlette e causariam erro 500.
+    Em produção, suprime nomes de campos e regras internas do schema.
     """
     erros_seguros = [
         {
@@ -135,6 +136,16 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         }
         for erro in exc.errors()
     ]
+    logger.warning("Erro de validação 422 em %s: %s", request.url.path, erros_seguros)
+    if settings.ENVIRONMENT.lower() == "production":
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={
+                "sucesso": False,
+                "mensagem": "Os dados informados são inválidos. Verifique os campos e tente novamente.",
+                "codigoErro": "VALIDATION_ERROR",
+            },
+        )
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"detail": erros_seguros},
@@ -174,10 +185,14 @@ async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if (
+        "access-control-allow-credentials" in response.headers
+        and "access-control-allow-origin" not in response.headers
+    ):
+        del response.headers["access-control-allow-credentials"]
     if "Cache-Control" not in response.headers:
         response.headers["Cache-Control"] = "no-store"
     # API pura: nenhum recurso ativo e permitido (a UI interativa /docs fica fora da regra).
@@ -213,4 +228,4 @@ app.include_router(analises.router, prefix=settings.API_PREFIX)
 
 @app.get(f"{settings.API_PREFIX}/health", tags=["Health"])
 async def health_check():
-    return {"status": "ok", "ambiente": settings.ENVIRONMENT}
+    return {"status": "ok"}

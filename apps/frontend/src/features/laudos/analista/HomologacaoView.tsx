@@ -16,6 +16,7 @@ import {
 } from './calculos';
 import { formatarData, hojeIso } from './statusAmostra';
 import { ROTULOS_TIPO_ANALISE, type DadosAnalise } from './tipos';
+import type { ProcessarAnaliseApiResponse } from '@/services/analiseService';
 import './analista.css';
 import './HomologacaoView.css';
 
@@ -23,6 +24,7 @@ export type ResultadoHomologacao = { ok: true; simulado: boolean } | { ok: false
 
 interface HomologacaoViewProps {
   dados: DadosAnalise;
+  calculosOficiais?: ProcessarAnaliseApiResponse['dados']['calculosOficiais'] | null;
   responsavel?: string | null;
   responsavelNome?: string | null;
   crea?: string | null;
@@ -36,6 +38,7 @@ interface HomologacaoViewProps {
 
 export function HomologacaoView({
   dados,
+  calculosOficiais = null,
   responsavel,
   responsavelNome,
   crea,
@@ -87,21 +90,43 @@ export function HomologacaoView({
   const { identificacao, quimica, granulometria, calibracao } = dados;
   const temContato = Boolean(identificacao.email || identificacao.telefone);
 
-  const granulometriaCalc = calcularGranulometria(granulometria);
-  const resultadoFosforo = calibracao ? calcularConcentracaoFosforo(quimica.fosforoAbsBruta, calibracao, fatorDiluicaoAplicado(quimica.fatorDiluicaoFosforo)) : null;
+  const granulometriaCalcLocal = calcularGranulometria(granulometria);
+  const resultadoFosforoLocal = calibracao
+    ? calcularConcentracaoFosforo(quimica.fosforoAbsBruta, calibracao, fatorDiluicaoAplicado(quimica.fatorDiluicaoFosforo))
+    : null;
 
-  const liquidoCa = calcularValorLiquido(quimica.calcio.medido, quimica.calcio.branco);
-  const liquidoMg = calcularValorLiquido(quimica.magnesio.medido, quimica.magnesio.branco);
-  const liquidoAl = calcularValorLiquido(quimica.aluminio.medido, quimica.aluminio.branco);
-  const liquidoHAl = calcularAcidezPotencial(
-    quimica.acidezPotencial.medido,
-    quimica.acidezPotencial.branco,
-    quimica.acidezPotencial.fator,
+  const num = (val: unknown, fallback: number): number =>
+    typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+  const rel = (val: unknown, fallback: number | null): number | null =>
+    val === null ? null : typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+
+  const fosforoConcentracao =
+    typeof calculosOficiais?.fosforo?.concentracaoFinal === 'number' &&
+    Number.isFinite(calculosOficiais.fosforo.concentracaoFinal)
+      ? calculosOficiais.fosforo.concentracaoFinal
+      : (resultadoFosforoLocal?.fosforo ?? null);
+
+  const liquidoCa = num(calculosOficiais?.valoresLiquidos?.calcio, calcularValorLiquido(quimica.calcio.medido, quimica.calcio.branco));
+  const liquidoMg = num(
+    calculosOficiais?.valoresLiquidos?.magnesio,
+    calcularValorLiquido(quimica.magnesio.medido, quimica.magnesio.branco),
+  );
+  const liquidoAl = num(
+    calculosOficiais?.valoresLiquidos?.aluminio,
+    calcularValorLiquido(quimica.aluminio.medido, quimica.aluminio.branco),
+  );
+  const liquidoHAl = num(
+    calculosOficiais?.valoresLiquidos?.acidezPotencial,
+    calcularAcidezPotencial(
+      quimica.acidezPotencial.medido,
+      quimica.acidezPotencial.branco,
+      quimica.acidezPotencial.fator,
+    ),
   );
 
-  const naCmolc = converterNaParaCmolc(quimica.sodioMgL);
-  const kCmolc = converterKParaCmolc(quimica.potassioMgL);
-  const complexoSortivo = calcularComplexoSortivo({
+  const naCmolc = num(calculosOficiais?.conversoes?.sodioCmolc, converterNaParaCmolc(quimica.sodioMgL));
+  const kCmolc = num(calculosOficiais?.conversoes?.potassioCmolc, converterKParaCmolc(quimica.potassioMgL));
+  const complexoSortivoLocal = calcularComplexoSortivo({
     ca: liquidoCa,
     mg: liquidoMg,
     al: liquidoAl,
@@ -109,11 +134,41 @@ export function HomologacaoView({
     naCmolc,
     kCmolc,
   });
+  const csApi = calculosOficiais?.complexoSortivo;
+  const complexoSortivo = {
+    somaBases: num(csApi?.somaBases, complexoSortivoLocal.somaBases),
+    ctcEfetiva: num(csApi?.ctcEfetiva, complexoSortivoLocal.ctcEfetiva),
+    ctcPotencial: num(csApi?.ctcPotencial, complexoSortivoLocal.ctcPotencial),
+    saturacaoBases: num(csApi?.saturacaoBases, complexoSortivoLocal.saturacaoBases),
+    saturacaoAluminio: num(csApi?.saturacaoAluminio, complexoSortivoLocal.saturacaoAluminio),
+    relacaoCaMg: rel(csApi?.relacaoCaMg, complexoSortivoLocal.relacaoCaMg),
+    relacaoCaK: rel(csApi?.relacaoCaK, complexoSortivoLocal.relacaoCaK),
+    relacaoMgK: rel(csApi?.relacaoMgK, complexoSortivoLocal.relacaoMgK),
+  };
 
-  const classeTextural =
-    granulometriaCalc.pctAreia !== null && granulometriaCalc.pctSilte !== null && granulometriaCalc.pctArgila !== null
-      ? classificarTextura(granulometriaCalc.pctAreia, granulometriaCalc.pctSilte, granulometriaCalc.pctArgila)
+  const pctAreia =
+    typeof calculosOficiais?.granulometria?.pctAreia === 'number'
+      ? calculosOficiais.granulometria.pctAreia
+      : granulometriaCalcLocal.pctAreia;
+  const pctSilte =
+    typeof calculosOficiais?.granulometria?.pctSilte === 'number'
+      ? calculosOficiais.granulometria.pctSilte
+      : granulometriaCalcLocal.pctSilte;
+  const pctArgila =
+    typeof calculosOficiais?.granulometria?.pctArgila === 'number'
+      ? calculosOficiais.granulometria.pctArgila
+      : granulometriaCalcLocal.pctArgila;
+
+  const classeTexturalLocal =
+    granulometriaCalcLocal.pctAreia !== null &&
+    granulometriaCalcLocal.pctSilte !== null &&
+    granulometriaCalcLocal.pctArgila !== null
+      ? classificarTextura(granulometriaCalcLocal.pctAreia, granulometriaCalcLocal.pctSilte, granulometriaCalcLocal.pctArgila)
       : null;
+  const classeTextural =
+    typeof calculosOficiais?.granulometria?.classeTextural === 'string' && calculosOficiais.granulometria.classeTextural
+      ? calculosOficiais.granulometria.classeTextural
+      : classeTexturalLocal;
 
   const formatarRelacao = (valor: number | null) => (valor === null ? '—' : valor.toFixed(2));
 
@@ -205,8 +260,8 @@ export function HomologacaoView({
               </tr>
               <tr>
                 <td>Fósforo (P)</td>
-                <td className="valor">{resultadoFosforo ? resultadoFosforo.fosforo.toFixed(2) : '—'}</td>
-                <td>{resultadoFosforo ? 'mg/dm³' : 'calibração pendente'}</td>
+                <td className="valor">{fosforoConcentracao !== null ? fosforoConcentracao.toFixed(2) : '—'}</td>
+                <td>{fosforoConcentracao !== null ? 'mg/dm³' : 'calibração pendente'}</td>
               </tr>
               <tr>
                 <td>Cálcio (Ca)</td>
@@ -319,17 +374,17 @@ export function HomologacaoView({
             <tbody>
               <tr>
                 <td>Areia</td>
-                <td className="valor">{granulometriaCalc.pctAreia !== null ? granulometriaCalc.pctAreia.toFixed(1) : '—'}</td>
+                <td className="valor">{pctAreia !== null ? pctAreia.toFixed(1) : '—'}</td>
                 <td>%</td>
               </tr>
               <tr>
                 <td>Silte</td>
-                <td className="valor">{granulometriaCalc.pctSilte !== null ? granulometriaCalc.pctSilte.toFixed(1) : '—'}</td>
+                <td className="valor">{pctSilte !== null ? pctSilte.toFixed(1) : '—'}</td>
                 <td>%</td>
               </tr>
               <tr>
                 <td>Argila</td>
-                <td className="valor">{granulometriaCalc.pctArgila !== null ? granulometriaCalc.pctArgila.toFixed(1) : '—'}</td>
+                <td className="valor">{pctArgila !== null ? pctArgila.toFixed(1) : '—'}</td>
                 <td>%</td>
               </tr>
               <tr>

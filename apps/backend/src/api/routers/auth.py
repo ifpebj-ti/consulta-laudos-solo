@@ -6,7 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.core.database import get_db
-from src.core.limiter import limiter
+from src.core.limiter import get_client_ip, limiter
+from src.core.lockout import cliente_lockout
 from src.core.security import (
     create_access_token,
     get_password_hash,
@@ -218,14 +219,28 @@ async def login_cliente_laudo(
 ):
     """
     Autenticação do Cliente via Protocolo + CPF no banco de dados.
-    Rate limit de 5 req/min por IP.
+    Rate limit de 5 req/min por IP e lockout progressivo após 3 falhas.
     Retorna os dados do laudo e o JWT para acompanhamento e download do PDF.
     """
+    client_ip = get_client_ip(request)
+    espera = cliente_lockout.segundos_bloqueio(client_ip, payload.protocolo)
+    if espera > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "sucesso": False,
+                "mensagem": f"Muitas tentativas inválidas. Aguarde {espera} segundos antes de tentar novamente.",
+                "codigoErro": "CONSULTA_BLOQUEADA",
+            },
+            headers={"Retry-After": str(espera)},
+        )
+
     detalhe_laudo = await LaudoAuthService.autenticar_cliente_db(
         payload.protocolo, payload.cpf, db
     )
 
     if not detalhe_laudo:
+        cliente_lockout.registrar_falha(client_ip, payload.protocolo)
         # VULN-02: Resposta unificada neutra para impedir enumeração e timing attack
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -234,6 +249,8 @@ async def login_cliente_laudo(
                 "mensagem": "Dados de consulta inválidos ou laudo indisponível.",
             },
         )
+
+    cliente_lockout.limpar(client_ip, payload.protocolo)
 
     # Emite token restrito ao laudo sem expor CPF cru no subject do JWT
     token = create_access_token(
