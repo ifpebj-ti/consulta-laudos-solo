@@ -19,6 +19,9 @@ class AnaliseBancada(Base):
     # Atributos Químicos Brutos
     ph: Mapped[float | None] = mapped_column(Float, nullable=True)
     fosforo_abs: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fosforo_fator_diluicao: Mapped[float | None] = mapped_column(
+        Float, default=10.0, nullable=True
+    )
     sodio_mg_l: Mapped[float | None] = mapped_column(Float, nullable=True)
     potassio_mg_l: Mapped[float | None] = mapped_column(Float, nullable=True)
 
@@ -30,6 +33,7 @@ class AnaliseBancada(Base):
     al_branco: Mapped[float | None] = mapped_column(Float, default=0.0, nullable=True)
     h_al_medido: Mapped[float | None] = mapped_column(Float, nullable=True)
     h_al_branco: Mapped[float | None] = mapped_column(Float, default=0.0, nullable=True)
+    h_al_fator: Mapped[float | None] = mapped_column(Float, default=1.0, nullable=True)
 
     # Atributos Físicos / Granulometria
     tfsa: Mapped[float | None] = mapped_column(Float, nullable=True)

@@ -20,9 +20,11 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
-# Aplica correções de segurança do Debian (ex.: zlib1g) publicadas depois da base.
+# Aplica correções de segurança do Debian (ex.: libc6/openssl) publicadas depois da base.
+# Alterar esta linha invalida o cache de build (type=gha) que mantinha a camada antiga.
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
+    apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin openssl libssl3t64 && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 

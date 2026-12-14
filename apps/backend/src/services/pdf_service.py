@@ -15,10 +15,12 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from src.core.validators import sanitizar_texto_livre
 from src.models.analise_bancada import AnaliseBancada
 from src.models.laudo import Laudo
 from src.models.resultado_calculado import ResultadoCalculado
 from src.services.calculos_service import (
+    calcular_acidez_potencial,
     calcular_complexo_sortivo,
     calcular_valor_liquido,
     converter_k_para_cmolc,
@@ -33,10 +35,10 @@ def _pdf_escape(valor: str | None, fallback: str = "") -> str:
     """
     if valor is None:
         return fallback
-    texto = str(valor).strip()
+    texto = sanitizar_texto_livre(html.unescape(str(valor)))
     if not texto:
         return fallback
-    return xml_escape(html.unescape(texto))
+    return xml_escape(texto)
 
 
 class PdfService:
@@ -263,6 +265,14 @@ class PdfService:
                 ]
             )
         )
+        elementos.append(
+            Paragraph(
+                "<b>IDENTIFICAÇÃO DA AMOSTRA</b> "
+                "<font size='7' color='#475569'>(informações declaradas pelo solicitante)</font>",
+                style_titulo_secao,
+            )
+        )
+        elementos.append(Spacer(1, 3))
         elementos.append(t_cliente)
         elementos.append(Spacer(1, 8))
 
@@ -299,7 +309,11 @@ class PdfService:
             else 0.0
         )
         h_al_liq = (
-            calcular_valor_liquido(bancada.h_al_medido, bancada.h_al_branco or 0.0)
+            calcular_acidez_potencial(
+                bancada.h_al_medido,
+                bancada.h_al_branco or 0.0,
+                bancada.h_al_fator if bancada.h_al_fator is not None else 1.0,
+            )
             if bancada and bancada.h_al_medido is not None
             else 0.0
         )
