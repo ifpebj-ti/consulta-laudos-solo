@@ -4,7 +4,7 @@ from pydantic import ValidationError
 from src.core.config import DEV_JWT_SECRET_KEY, Settings
 
 SEGREDO_FORTE = "s" * 48
-ORIGENS = ["https://laudos.exemplo.br"]
+ORIGENS = ["https://geoforms.tech"]
 
 
 def criar(**valores) -> Settings:
