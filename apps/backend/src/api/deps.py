@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_db
 from src.core.security import ExpiredTokenError, InvalidTokenError, decode_access_token
+from src.core.validators import normalizar_e_validar_protocolo
 from src.models.usuario import Usuario
 
 # Extração de Bearer token HTTP
@@ -125,9 +126,23 @@ def require_role(allowed_role: str | tuple[str, ...]) -> Callable:
     return role_checker
 
 
+def validar_protocolo_path(protocolo: str) -> str:
+    """Valida e normaliza o protocolo recebido na URL antes dos guards de autorização."""
+    try:
+        return normalizar_e_validar_protocolo(protocolo)
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "sucesso": False,
+                "mensagem": "Protocolo com caracteres inválidos.",
+            },
+        ) from err
+
+
 def authorize_laudo_access(
-    protocolo: str,
     user: dict[str, Any] = Depends(get_current_user),
+    protocolo: str = Depends(validar_protocolo_path),
 ) -> dict[str, Any]:
     """
     Valida autorização de acesso ao laudo:

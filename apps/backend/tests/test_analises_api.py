@@ -233,6 +233,68 @@ def test_processar_analise_sucesso_caso_spec(client, token_analista):
     assert oficiais["granulometria"]["classeTextural"] == "Argilo Arenoso"
 
     assert oficiais["fosforo"]["curva"] == pytest.approx(179.7, abs=1e-1)
+    assert oficiais["fosforo"]["concentracaoFinal"] == pytest.approx(1797.0, abs=1e-1)
+
+
+def test_processar_analise_aplica_e_persiste_fatores_fosforo_e_naoh(
+    client, token_analista
+):
+    protocolo = "LAB-FATORES-2026"
+    headers = {"Authorization": f"Bearer {token_analista}"}
+    res_create = client.post(
+        "/api/laudos",
+        json={
+            "protocolo": protocolo,
+            "cpf_cliente": "52998224725",
+            "cliente_nome": "Produtor Fatores",
+            "propriedade": "Sitio Fatores",
+        },
+        headers=headers,
+    )
+    assert res_create.status_code == 201
+    versao = res_create.json()["dados"]["versao"]
+
+    res_proc = client.post(
+        f"/api/laudos/{protocolo}/analise/processar",
+        json={
+            "versaoEsperada": versao,
+            "quimica": {
+                "ph": 5.4,
+                "fosforoAbsBruta": 0.612,
+                "fatorDiluicaoFosforo": 5.0,
+                "sodioMgL": 12.0,
+                "potassioMgL": 45.0,
+                "calcio": {"medido": 2.1, "branco": 0.0},
+                "magnesio": {"medido": 0.85, "branco": 0.0},
+                "aluminio": {"medido": 0.3, "branco": 0.0},
+                "acidezPotencial": {"medido": 3.2, "branco": 0.2, "fator": 1.05},
+            },
+            "granulometria": {
+                "tfsa": 20.0,
+                "areiaBecker": 15.9312,
+                "areiaBeckerVazio": 4.492,
+                "argilaBecker": 4.5824,
+                "argilaBeckerVazio": 4.4899,
+                "naohBecker": 4.479,
+                "naohBeckerVazio": 4.4711,
+            },
+            "calibracao": {"a": 0.033, "b": 0.019, "r2": 0.9998},
+        },
+        headers=headers,
+    )
+    assert res_proc.status_code == 200
+    oficiais = res_proc.json()["dados"]["calculosOficiais"]
+    assert oficiais["fosforo"]["curva"] == pytest.approx(179.7, abs=1e-1)
+    assert oficiais["fosforo"]["concentracaoFinal"] == pytest.approx(898.5, abs=1e-1)
+    assert oficiais["valoresLiquidos"]["acidezPotencial"] == pytest.approx(
+        3.16, abs=1e-2
+    )
+
+    res_get = client.get(f"/api/laudos/{protocolo}/analise", headers=headers)
+    assert res_get.status_code == 200
+    quimica_salva = res_get.json()["dados"]["dadosBancada"]["quimica"]
+    assert quimica_salva["fatorDiluicaoFosforo"] == pytest.approx(5.0)
+    assert quimica_salva["acidezPotencial"]["fator"] == pytest.approx(1.05)
 
 
 def test_criar_laudo_sucesso_e_duplicidade(client, token_analista):

@@ -12,35 +12,20 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
   Não edite à mão a versão em andamento. Veja docs/conventions/RELEASES.md.
 -->
 
-## [0.2.10](https://github.com/ifpebj-ti/consulta-laudos-solo/compare/consulta-laudos-solo-v0.2.9...consulta-laudos-solo-v0.2.10) (2026-12-04)
+## [0.2.11] - (em andamento)
 
+### 🔒 Segurança (auditoria dezembro/2026)
 
-### Features
+- **Backend:** middleware ASGI de rate limiting pré-guard: contabiliza 401/403/422 antes de qualquer `Depends`, com chave normalizada sem path params (FND-01)
+- **Backend:** trilha de auditoria append-only (`audit_log`) para login, gestão de contas, criação, rascunho, processamento e homologação de laudo (FND-09)
+- **Backend:** `CORS_ALLOWED_ORIGINS` obrigatório em staging/production, sem curinga (FND-09)
+- **Nginx gateway:** redirect 301 usa `geoforms.tech` fixo em vez de `$host`; vhosts catch-all com `return 444` recusam `Host` desconhecido (FND-06)
+- **Nginx gateway:** `Strict-Transport-Security` com `includeSubDomains; preload` cobre `/api/*` e `/assets/*` (FND-15)
+- **Nginx gateway:** `server_name` explícito em todos os vhosts e `X-Request-ID` propagado (FND-16)
+- **Frontend Nginx:** bloco de extensões de arquivo com `try_files $uri =404` antes do catch-all SPA — assets ausentes retornam 404 real (FND-17)
+- **Frontend:** `/.well-known/security.txt` publicado (RFC 9116) (FND-17)
 
-* **auth:** libera acesso total ao poweruser e endurece seguranca ([e12fd38](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/e12fd383db020d978ec2509bb52e011376772dd9))
-* **backend:** adiciona configuracoes de ambiente para poweruser ([ccd7e4b](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/ccd7e4b70f52b9215d9cc79ca81f5825b6895422))
-* finaliza fluxo de homologacao, pdf sob demanda e portal do cliente ([03ba07c](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/03ba07c08b5ce1b4129c703ded465ec5e1ecbfff))
-* finaliza fluxo de homologacao, pdf sob demanda e portal do cliente ([8e46ed1](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/8e46ed1a1125fbdea28d5325908d50ec598c9787))
-
-
-### Bug Fixes
-
-* **deps:** atualiza dependencias vulneraveis no frontend e backend ([8d12ff1](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/8d12ff1c60535f09ef39dd188e6079fad84dde5c))
-* **frontend:** atualiza libxml2 da imagem e invalida cache do apk upgrade ([e65b5a2](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/e65b5a290cf50be33af6d94378b784cf928fd638))
-
-## [0.2.9](https://github.com/ifpebj-ti/consulta-laudos-solo/compare/consulta-laudos-solo-v0.2.9...consulta-laudos-solo-v0.2.9) (2026-12-01)
-
-
-### Features
-
-* **backend:** adiciona configuracoes de ambiente para poweruser ([ccd7e4b](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/ccd7e4b70f52b9215d9cc79ca81f5825b6895422))
-* finaliza fluxo de homologacao, pdf sob demanda e portal do cliente ([03ba07c](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/03ba07c08b5ce1b4129c703ded465ec5e1ecbfff))
-* finaliza fluxo de homologacao, pdf sob demanda e portal do cliente ([8e46ed1](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/8e46ed1a1125fbdea28d5325908d50ec598c9787))
-
-
-### Bug Fixes
-
-* **frontend:** atualiza libxml2 da imagem e invalida cache do apk upgrade ([e65b5a2](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/e65b5a290cf50be33af6d94378b784cf928fd638))
+---
 
 ## [0.2.9](https://github.com/ifpebj-ti/consulta-laudos-solo/compare/consulta-laudos-solo-v0.2.7...consulta-laudos-solo-v0.2.9) (2026-11-26)
 

@@ -5,8 +5,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
+from src.core.audit import AuditAcao, registrar_auditoria
 from src.core.database import get_db
-from src.core.limiter import limiter
+from src.core.limiter import get_client_ip, limiter
+from src.core.lockout import cliente_lockout
 from src.core.security import (
     create_access_token,
     get_password_hash,
@@ -53,24 +55,33 @@ async def login_local(
 
     if not usuario or not usuario.ativo or not usuario.senha_hash:
         await asyncio.to_thread(verify_password, payload.password, DUMMY_PASSWORD_HASH)
+        await registrar_auditoria(
+            db=db,
+            request=request,
+            acao=AuditAcao.LOGIN_LOCAL_FALHOU,
+            entidade="usuario",
+            detalhe="usuario nao encontrado ou inativo",
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={
-                "sucesso": False,
-                "mensagem": "Usuário ou senha inválidos.",
-            },
+            detail={"sucesso": False, "mensagem": "Usuário ou senha inválidos."},
         )
 
     senha_valida = await asyncio.to_thread(
         verify_password, payload.password, usuario.senha_hash
     )
     if not senha_valida:
+        await registrar_auditoria(
+            db=db,
+            request=request,
+            acao=AuditAcao.LOGIN_LOCAL_FALHOU,
+            entidade="usuario",
+            entidade_id=str(usuario.id),
+            detalhe="senha incorreta",
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={
-                "sucesso": False,
-                "mensagem": "Usuário ou senha inválidos.",
-            },
+            detail={"sucesso": False, "mensagem": "Usuário ou senha inválidos."},
         )
 
     sub = usuario.username or usuario.email or str(usuario.id)
@@ -89,6 +100,14 @@ async def login_local(
             "responsavelNome": usuario.nome,
             "responsavelCrea": usuario.crea,
         },
+    )
+
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.LOGIN_LOCAL_OK,
+        entidade="usuario",
+        entidade_id=str(usuario.id),
     )
 
     return LoginGoogleResponse(
@@ -139,6 +158,13 @@ async def login_analista_google(
     usuario = res.scalar_one_or_none()
 
     if not usuario:
+        await registrar_auditoria(
+            db=db,
+            request=request,
+            acao=AuditAcao.LOGIN_GOOGLE_FALHOU,
+            entidade="usuario",
+            detalhe=f"email nao autorizado: {email}",
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={
@@ -192,6 +218,14 @@ async def login_analista_google(
         },
     )
 
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.LOGIN_GOOGLE_OK,
+        entidade="usuario",
+        entidade_id=str(usuario.id),
+    )
+
     return LoginGoogleResponse(
         sucesso=True,
         token=token,
@@ -218,14 +252,35 @@ async def login_cliente_laudo(
 ):
     """
     Autenticação do Cliente via Protocolo + CPF no banco de dados.
-    Rate limit de 5 req/min por IP.
+    Rate limit de 5 req/min por IP e lockout progressivo após 3 falhas.
     Retorna os dados do laudo e o JWT para acompanhamento e download do PDF.
     """
+    client_ip = get_client_ip(request)
+    espera = cliente_lockout.segundos_bloqueio(client_ip, payload.protocolo)
+    if espera > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "sucesso": False,
+                "mensagem": f"Muitas tentativas inválidas. Aguarde {espera} segundos antes de tentar novamente.",
+                "codigoErro": "CONSULTA_BLOQUEADA",
+            },
+            headers={"Retry-After": str(espera)},
+        )
+
     detalhe_laudo = await LaudoAuthService.autenticar_cliente_db(
         payload.protocolo, payload.cpf, db
     )
 
     if not detalhe_laudo:
+        cliente_lockout.registrar_falha(client_ip, payload.protocolo)
+        await registrar_auditoria(
+            db=db,
+            request=request,
+            acao=AuditAcao.LOGIN_CLIENTE_FALHOU,
+            entidade="laudo",
+            payload_para_hash={"protocolo": payload.protocolo},
+        )
         # VULN-02: Resposta unificada neutra para impedir enumeração e timing attack
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -234,6 +289,16 @@ async def login_cliente_laudo(
                 "mensagem": "Dados de consulta inválidos ou laudo indisponível.",
             },
         )
+
+    cliente_lockout.limpar(client_ip, payload.protocolo)
+
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.LOGIN_CLIENTE_OK,
+        entidade="laudo",
+        entidade_id=detalhe_laudo.protocolo,
+    )
 
     # Emite token restrito ao laudo sem expor CPF cru no subject do JWT
     token = create_access_token(
