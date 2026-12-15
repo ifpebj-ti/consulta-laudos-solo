@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import require_role
+from src.core.audit import AuditAcao, registrar_auditoria
 from src.core.database import get_db
 from src.core.limiter import limiter
 from src.models.usuario import Usuario
@@ -147,6 +148,16 @@ async def criar_analista_principal(
         ) from err
     await db.refresh(novo)
 
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.CONTA_ANALISTA_CRIADA,
+        entidade="usuario",
+        entidade_id=str(novo.id),
+        user=user,
+        payload_para_hash={"email": email_limpo},
+    )
+
     return AnalistaPrincipalItemResponse(
         id=str(novo.id),
         nome=novo.nome,
@@ -191,6 +202,16 @@ async def remover_analista_principal(
     )
     await db.delete(analista)
     await db.commit()
+
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.CONTA_ANALISTA_REMOVIDA,
+        entidade="usuario",
+        entidade_id=str(analista.id),
+        user=user,
+        payload_para_hash={"email": analista.email},
+    )
 
     return {"sucesso": True, "mensagem": "Analista Principal removido com sucesso."}
 
@@ -284,6 +305,19 @@ async def criar_auxiliar(
         ) from err
     await db.refresh(novo_aux)
 
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.CONTA_AUXILIAR_CRIADA,
+        entidade="usuario",
+        entidade_id=str(novo_aux.id),
+        user=user,
+        payload_para_hash={
+            "email": email_limpo,
+            "analista_principal_id": str(principal.id),
+        },
+    )
+
     return AuxiliarItemResponse(
         id=str(novo_aux.id),
         nome=novo_aux.nome,
@@ -331,5 +365,15 @@ async def remover_auxiliar(
 
     await db.delete(auxiliar)
     await db.commit()
+
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.CONTA_AUXILIAR_REMOVIDA,
+        entidade="usuario",
+        entidade_id=str(auxiliar.id),
+        user=user,
+        payload_para_hash={"email": auxiliar.email},
+    )
 
     return {"sucesso": True, "mensagem": "Conta auxiliar removida com sucesso."}

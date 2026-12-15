@@ -12,6 +12,21 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
   Não edite à mão a versão em andamento. Veja docs/conventions/RELEASES.md.
 -->
 
+## [0.2.11] - (em andamento)
+
+### 🔒 Segurança (auditoria dezembro/2026)
+
+- **Backend:** middleware ASGI de rate limiting pré-guard: contabiliza 401/403/422 antes de qualquer `Depends`, com chave normalizada sem path params (FND-01)
+- **Backend:** trilha de auditoria append-only (`audit_log`) para login, gestão de contas, criação, rascunho, processamento e homologação de laudo (FND-09)
+- **Backend:** `CORS_ALLOWED_ORIGINS` obrigatório em staging/production, sem curinga (FND-09)
+- **Nginx gateway:** redirect 301 usa `geoforms.tech` fixo em vez de `$host`; vhosts catch-all com `return 444` recusam `Host` desconhecido (FND-06)
+- **Nginx gateway:** `Strict-Transport-Security` com `includeSubDomains; preload` cobre `/api/*` e `/assets/*` (FND-15)
+- **Nginx gateway:** `server_name` explícito em todos os vhosts e `X-Request-ID` propagado (FND-16)
+- **Frontend Nginx:** bloco de extensões de arquivo com `try_files $uri =404` antes do catch-all SPA — assets ausentes retornam 404 real (FND-17)
+- **Frontend:** `/.well-known/security.txt` publicado (RFC 9116) (FND-17)
+
+---
+
 ## [0.2.9](https://github.com/ifpebj-ti/consulta-laudos-solo/compare/consulta-laudos-solo-v0.2.7...consulta-laudos-solo-v0.2.9) (2026-11-26)
 
 

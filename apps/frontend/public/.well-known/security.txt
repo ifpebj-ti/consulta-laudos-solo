@@ -1,0 +1,5 @@
+Contact: https://github.com/ifpebj-ti/consulta-laudos-solo/security/advisories/new
+Expires: 2027-12-31T00:00:00.000Z
+Preferred-Languages: pt-BR, en
+Policy: https://github.com/ifpebj-ti/consulta-laudos-solo/blob/main/SECURITY.md
+Canonical: https://geoforms.tech/.well-known/security.txt
