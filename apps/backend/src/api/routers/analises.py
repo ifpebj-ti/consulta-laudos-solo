@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, require_role, validar_protocolo_path
+from src.core.audit import AuditAcao, registrar_auditoria
 from src.core.database import get_db
 from src.core.limiter import limiter
 from src.schemas.analise import (
@@ -37,7 +38,15 @@ async def listar_laudos(
     """
     Lista os laudos pertencentes ao Analista Principal (ou todos quando POWER_USER).
     """
-    return await AnaliseService.listar_laudos(usuario=user, db=db, limit=limit)
+    resultado = await AnaliseService.listar_laudos(usuario=user, db=db, limit=limit)
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.LISTAGEM_LAUDOS,
+        entidade="laudo",
+        user=user,
+    )
+    return resultado
 
 
 @router.post(
@@ -57,7 +66,16 @@ async def criar_laudo(
     Cadastra uma nova amostra/laudo e inicializa uma bancada limpa associada.
     Exige perfil de acesso ANALISTA, AUXILIAR ou POWER_USER.
     """
-    return await AnaliseService.criar_laudo(payload=payload, usuario=user, db=db)
+    resultado = await AnaliseService.criar_laudo(payload=payload, usuario=user, db=db)
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.LAUDO_CRIADO,
+        entidade="laudo",
+        entidade_id=payload.protocolo,
+        user=user,
+    )
+    return resultado
 
 
 @router.get(
@@ -101,12 +119,21 @@ async def salvar_rascunho(
     Valida concorrência otimista com base no campo versaoEsperada.
     Exige perfil de acesso ANALISTA, AUXILIAR (do mesmo escopo) ou POWER_USER.
     """
-    return await AnaliseService.salvar_rascunho(
+    resultado = await AnaliseService.salvar_rascunho(
         protocolo=protocolo,
         payload=payload,
         usuario=user,
         db=db,
     )
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.BANCADA_RASCUNHO_SALVO,
+        entidade="laudo",
+        entidade_id=protocolo,
+        user=user,
+    )
+    return resultado
 
 
 @router.post(
@@ -129,12 +156,21 @@ async def processar_analise(
     grava os resultados consolidados e avança o status para AGUARDANDO_HOMOLOGACAO.
     Exige perfil de acesso ANALISTA, AUXILIAR (do mesmo escopo) ou POWER_USER.
     """
-    return await AnaliseService.processar_analise(
+    resultado = await AnaliseService.processar_analise(
         protocolo=protocolo,
         payload=payload,
         usuario=user,
         db=db,
     )
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.BANCADA_PROCESSADA,
+        entidade="laudo",
+        entidade_id=protocolo,
+        user=user,
+    )
+    return resultado
 
 
 @router.post(
@@ -157,9 +193,18 @@ async def homologar_laudo(
     a geração do PDF oficial sob demanda para o cliente.
     Permitido ao Analista Principal (ANALISTA) e ao POWER_USER.
     """
-    return await AnaliseService.homologar_laudo(
+    resultado = await AnaliseService.homologar_laudo(
         protocolo=protocolo,
         payload=payload,
         usuario=user,
         db=db,
     )
+    await registrar_auditoria(
+        db=db,
+        request=request,
+        acao=AuditAcao.LAUDO_HOMOLOGADO,
+        entidade="laudo",
+        entidade_id=protocolo,
+        user=user,
+    )
+    return resultado

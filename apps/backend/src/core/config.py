@@ -37,6 +37,16 @@ class Settings(BaseSettings):
     ENABLE_MOCK_AUTH: bool = True
     SEED_MOCK_DATA: bool = False
 
+    # CORS: origens permitidas (JSON, ex.: ["https://geoforms.tech"]).
+    # Vazio em dev usa as origens locais; staging/production exigem valor explícito sem *.
+    CORS_ALLOWED_ORIGINS: list[str] = []
+
+    @property
+    def cors_origins(self) -> list[str]:
+        if self.CORS_ALLOWED_ORIGINS:
+            return self.CORS_ALLOWED_ORIGINS
+        return list(ORIGENS_DEV)
+
     # Armazenamento e PDFs
     STORAGE_DIR: str = os.path.abspath(
         os.path.join(os.path.dirname(__file__), "..", "..", "storage")
@@ -53,12 +63,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
-
-    @property
-    def cors_origins(self) -> list[str]:
-        if self.CORS_ALLOWED_ORIGINS:
-            return self.CORS_ALLOWED_ORIGINS
-        return list(ORIGENS_DEV)
 
     @field_validator("JWT_SECRET_KEY")
     @classmethod
