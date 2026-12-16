@@ -12,7 +12,10 @@ from src.api.routers import analises, auth, laudos, usuarios
 from src.core.config import settings
 from src.core.init_db import init_db
 from src.core.limiter import limiter
+from src.core.logging_config import configure_logging
 
+# C3: logs JSON em staging/production, texto legível em dev
+configure_logging(json_output=settings.ENVIRONMENT in ("staging", "production"))
 logger = logging.getLogger(__name__)
 
 # Limite máximo do corpo HTTP (256 KB) para mitigar exaustão de memória/CPU
