@@ -108,6 +108,25 @@ jobs:
           path: apps/backend/coverage.xml
           retention-days: 30
 
+      - name: Gerar badge JSON de cobertura do backend
+        if: github.ref == 'refs/heads/main'
+        run: |
+          PCT=$(python -c "
+          import xml.etree.ElementTree as ET
+          t = ET.parse('apps/backend/coverage.xml').getroot()
+          print(round(float(t.attrib.get('line-rate','0'))*100,1))
+          ")
+          COLOR=$(python -c "v=$PCT; print('brightgreen' if v>=80 else 'yellow' if v>=70 else 'red')")
+          mkdir -p .github/badges
+          cat > .github/badges/coverage-backend.json <<EOF
+          {"schemaVersion":1,"label":"cobertura backend","message":"${PCT}%","color":"${COLOR}"}
+          EOF
+          git config user.email "actions@github.com"
+          git config user.name "github-actions"
+          git add .github/badges/coverage-backend.json
+          git diff --cached --quiet || git commit -m "chore(ci): atualizar badge de cobertura [skip ci]"
+          git push
+
   # ==========================================================================
   # SAST - Semgrep (bloqueante)
   # ==========================================================================
@@ -284,8 +303,61 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
   # ==========================================================================
-  # DAST - OWASP ZAP API scan contra o backend (bloqueante)
+  # Smoke test de carga k6 (apenas informativo — não bloqueia o merge)
+  # Roda só em push para a main e em PRs de release/*.
   # ==========================================================================
+  k6-smoke:
+    needs: test-and-lint
+    if: >
+      github.event_name == 'push' ||
+      startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Python (para subir a API de teste)
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências do backend
+        working-directory: ./apps/backend
+        run: pip install -q -r requirements.txt
+
+      - name: Subir API de teste em background
+        working-directory: ./apps/backend
+        run: |
+          DATABASE_URL=sqlite+aiosqlite:////tmp/k6.db \
+          ENVIRONMENT=dev ENABLE_MOCK_AUTH=true JWT_SECRET_KEY=k6-test-secret-key-32-chars-long \
+          uvicorn src.application.main:app --port 8099 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8099/api/health && break
+            sleep 1
+          done
+
+      - name: Instalar k6
+        run: |
+          curl -sLO https://github.com/grafana/k6/releases/download/v0.53.0/k6-v0.53.0-linux-amd64.tar.gz
+          tar -xzf k6-v0.53.0-linux-amd64.tar.gz
+          sudo mv k6-v0.53.0-linux-amd64/k6 /usr/local/bin/
+
+      - name: Executar smoke test
+        run: k6 run k6/smoke-test.js -e BASE_URL=http://localhost:8099/api --out json=/tmp/k6-result.json
+        continue-on-error: true
+
+      - name: Upload resultados k6
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: k6-smoke-results
+          path: /tmp/k6-result.json
+          retention-days: 30
+
+
   zap-scan:
     needs: test-and-lint
     runs-on: ubuntu-latest
