@@ -2,7 +2,7 @@
 
 [![CI/CD](https://github.com/ifpebj-ti/consulta-laudos-solo/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/ifpebj-ti/consulta-laudos-solo/actions/workflows/ci-cd.yml)
 [![Release](https://img.shields.io/github/v/release/ifpebj-ti/consulta-laudos-solo)](https://github.com/ifpebj-ti/consulta-laudos-solo/releases)
-[![Coverage Backend](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ifpebj-ti/consulta-laudos-solo/main/.github/badges/coverage-backend.json)](https://github.com/ifpebj-ti/consulta-laudos-solo/actions)
+[![Backend Coverage](https://codecov.io/gh/ifpebj-ti/consulta-laudos-solo/branch/main/graph/badge.svg)](https://codecov.io/gh/ifpebj-ti/consulta-laudos-solo)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 
 Sistema web para consulta de laudos de análise de solo desenvolvido como Projeto Integrador do 7º Período. Permite que **Analistas** gerenciem laudos via autenticação Google OAuth e que **Clientes** consultem seus laudos informando protocolo e CPF.
