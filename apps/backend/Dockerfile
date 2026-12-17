@@ -8,11 +8,11 @@ WORKDIR /app
 
 COPY requirements.txt .
 
-RUN pip install --upgrade "pip>=26.2" "setuptools>=84.1" wheel && \
-    pip install --prefix=/install --no-cache-dir -r requirements.txt && \
-    rm -rf /install/lib/python3.12/site-packages/setuptools* \
-           /install/lib/python3.12/site-packages/wheel* \
-           /install/lib/python3.12/site-packages/pkg_resources*
+# Instala setuptools>=84.1 com --prefix=/install ANTES das dependências do projeto,
+# para que o COPY leve a versão corrigida ao runtime (evita CVE-2025-47273 / setuptools 70.3.x).
+RUN pip install --upgrade "pip>=26.2" && \
+    pip install --prefix=/install --no-cache-dir "setuptools>=84.1" "wheel>=0.44" && \
+    pip install --prefix=/install --no-cache-dir -r requirements.txt
 
 # ============================================================================
 # Stage 2 - Runtime
@@ -33,22 +33,17 @@ RUN apt-get update && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-# CVEs no pip/setuptools/wheel do distro (Trivy): instala versões corrigidas por cima
-# das cópias herdados da base e do estágio builder (que empacotava setuptools 70.3.0).
-RUN pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=84.1" wheel && \
-    pip --version && python -c "import setuptools, sys; print('setuptools', setuptools.__version__, setuptools.__file__)"
+# CVEs no pip/setuptools/wheel da base: instala versões corrigidas antes do COPY.
+RUN pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=84.1" && pip --version
 
 WORKDIR /app
 
 COPY --from=builder /install /usr/local
 
-# O COPY acima traz setuptools/wheel antigos embutidos no builder (detectados pelo Trivy).
-# Remove os dist-info vulneráveis e reinstala a versão corrigida.
-RUN find /usr/local/lib/python3.12/site-packages/ -maxdepth 1 \
-        -name 'setuptools-*.dist-info' -o -name 'wheel-*.dist-info' | \
-    xargs -r rm -rf && \
-    pip install --no-cache-dir "setuptools>=84.1" && \
-    python -c "import setuptools; print('setuptools OK', setuptools.__version__)"
+# O COPY --from=builder pode trazer setuptools/wheel embutidos no builder via --prefix.
+# O comando abaixo força a reinstalação sobre qualquer versão anterior detectada pelo Trivy.
+RUN pip install --no-cache-dir --force-reinstall "setuptools>=84.1" && \
+    python -c "import setuptools; assert tuple(int(x) for x in setuptools.__version__.split('.')[:2]) >= (84,1), setuptools.__version__"
 
 COPY . .
 
