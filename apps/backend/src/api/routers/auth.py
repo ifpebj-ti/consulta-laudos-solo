@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
@@ -14,6 +15,7 @@ from src.core.security import (
     get_password_hash,
     verify_password,
 )
+from src.models.revoked_token import RevokedToken
 from src.models.usuario import Usuario
 from src.schemas.auth import (
     LoginClienteRequest,
@@ -335,3 +337,39 @@ async def checar_sessao_atual(
         responsavelCrea=current_user.get("responsavelCrea"),
         protocolo=current_user.get("protocolo"),
     )
+
+
+@router.post("/logout", status_code=status.HTTP_200_OK)
+@limiter.limit("30/minute")
+async def logout(
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    FND-10: Revoga o token atual inserindo o jti na blacklist.
+    Subsequentes chamadas com o mesmo token receberão 401.
+    """
+    jti = current_user.get("jti")
+    exp_ts = current_user.get("exp")
+    if not jti:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "sucesso": False,
+                "mensagem": "Token sem jti — não pode ser revogado individualmente.",
+            },
+        )
+
+    revogado = RevokedToken(
+        jti=jti,
+        revogado_em=datetime.now(timezone.utc),
+        exp_original=(
+            datetime.fromtimestamp(exp_ts, tz=timezone.utc) if exp_ts else None
+        ),
+        revogado_por=current_user.get("email") or current_user.get("sub"),
+    )
+    db.add(revogado)
+    await db.commit()
+
+    return {"sucesso": True, "mensagem": "Sessão encerrada com sucesso."}

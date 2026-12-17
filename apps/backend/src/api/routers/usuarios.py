@@ -1,8 +1,8 @@
 import html
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import delete, func, select
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -115,6 +115,22 @@ async def criar_analista_principal(
     nome_limpo = html.escape(payload.nome.strip())
     crea_limpo = html.escape(payload.crea.strip())
 
+    # FND-20: validar domínio institucional se configurado
+    from src.core.config import settings as _s
+
+    dominios = _s.ANALISTAS_DOMINIOS_PERMITIDOS
+    if dominios:
+        sufixo_ok = any(email_limpo.endswith(f"@{d.lower()}") for d in dominios)
+        if not sufixo_ok:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "sucesso": False,
+                    # Mensagem genérica para não revelar a lista (FND-20 oráculo)
+                    "mensagem": "O e-mail informado não é elegível para este perfil.",
+                },
+            )
+
     stmt_dup = select(Usuario).where(func.lower(Usuario.email) == email_limpo)
     res_dup = await db.execute(stmt_dup)
     if res_dup.scalar_one_or_none():
@@ -122,7 +138,8 @@ async def criar_analista_principal(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "sucesso": False,
-                "mensagem": f"O e-mail '{email_limpo}' já está cadastrado no sistema.",
+                # FND-20: mensagem genérica para não revelar existência de conta
+                "mensagem": "Não foi possível concluir a operação. Verifique os dados informados.",
             },
         )
 
@@ -168,18 +185,23 @@ async def criar_analista_principal(
     )
 
 
-@router.delete(
-    "/analistas/{analista_id}",
+@router.patch(
+    "/analistas/{analista_id}/desativar",
     status_code=status.HTTP_200_OK,
-    summary="Remover Analista Principal e seus auxiliares (Exclusivo PowerUser)",
+    summary="Desativar Analista Principal (soft-delete com motivo, Exclusivo PowerUser)",
 )
 @limiter.limit("15/minute")
-async def remover_analista_principal(
+async def desativar_analista_principal(
     request: Request,
     analista_id: str,
+    motivo: str = Body(..., min_length=5, max_length=500, embed=True),
     user: dict = Depends(require_role("POWER_USER")),
     db: AsyncSession = Depends(get_db),
 ):
+    """
+    FND-08: Soft-delete — seta ativo=False com motivo obrigatório registrado em auditoria.
+    Hard delete nunca é exposto por API.
+    """
     try:
         uid = uuid.UUID(analista_id)
     except ValueError as e:
@@ -196,24 +218,42 @@ async def remover_analista_principal(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"sucesso": False, "mensagem": "Analista Principal não encontrado."},
         )
+    if not analista.ativo:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"sucesso": False, "mensagem": "Analista já está inativo."},
+        )
 
-    await db.execute(
-        delete(Usuario).where(Usuario.analista_principal_id == analista.id)
+    analista.ativo = False
+    # Desativa auxiliares vinculados em cascata
+    res_aux = await db.execute(
+        select(Usuario).where(
+            Usuario.analista_principal_id == analista.id,
+            Usuario.ativo.is_(True),
+        )
     )
-    await db.delete(analista)
+    auxiliares_afetados = list(res_aux.scalars().all())
+    for aux in auxiliares_afetados:
+        aux.ativo = False
+
     await db.commit()
 
     await registrar_auditoria(
         db=db,
         request=request,
-        acao=AuditAcao.CONTA_ANALISTA_REMOVIDA,
+        acao=AuditAcao.CONTA_ANALISTA_DESATIVADA,
         entidade="usuario",
         entidade_id=str(analista.id),
         user=user,
-        payload_para_hash={"email": analista.email},
+        payload_para_hash={"email": analista.email, "motivo": motivo[:100]},
+        detalhe=html.escape(motivo[:200]),
     )
 
-    return {"sucesso": True, "mensagem": "Analista Principal removido com sucesso."}
+    return {
+        "sucesso": True,
+        "mensagem": "Analista Principal desativado com sucesso.",
+        "auxiliaresDesativados": len(auxiliares_afetados),
+    }
 
 
 @router.get(
@@ -326,18 +366,22 @@ async def criar_auxiliar(
     )
 
 
-@router.delete(
-    "/auxiliares/{auxiliar_id}",
+@router.patch(
+    "/auxiliares/{auxiliar_id}/desativar",
     status_code=status.HTTP_200_OK,
-    summary="Remover conta Auxiliar vinculada ao Analista Principal logado",
+    summary="Desativar conta Auxiliar vinculada ao Analista Principal logado (soft-delete)",
 )
 @limiter.limit("15/minute")
-async def remover_auxiliar(
+async def desativar_auxiliar(
     request: Request,
     auxiliar_id: str,
+    motivo: str = Body(..., min_length=5, max_length=500, embed=True),
     user: dict = Depends(require_role("ANALISTA")),
     db: AsyncSession = Depends(get_db),
 ):
+    """
+    FND-08: Soft-delete — seta ativo=False com motivo obrigatório registrado em auditoria.
+    """
     principal = await _obter_analista_principal_logado(user, db)
     try:
         uid = uuid.UUID(auxiliar_id)
@@ -362,8 +406,13 @@ async def remover_auxiliar(
                 "mensagem": "Conta auxiliar não encontrada ou não vinculada a este analista.",
             },
         )
+    if not auxiliar.ativo:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"sucesso": False, "mensagem": "Auxiliar já está inativo."},
+        )
 
-    await db.delete(auxiliar)
+    auxiliar.ativo = False
     await db.commit()
 
     await registrar_auditoria(
@@ -373,7 +422,8 @@ async def remover_auxiliar(
         entidade="usuario",
         entidade_id=str(auxiliar.id),
         user=user,
-        payload_para_hash={"email": auxiliar.email},
+        payload_para_hash={"email": auxiliar.email, "motivo": motivo[:100]},
+        detalhe=html.escape(motivo[:200]),
     )
 
-    return {"sucesso": True, "mensagem": "Conta auxiliar removida com sucesso."}
+    return {"sucesso": True, "mensagem": "Conta auxiliar desativada com sucesso."}

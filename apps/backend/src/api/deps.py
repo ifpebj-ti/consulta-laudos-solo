@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_db
 from src.core.security import ExpiredTokenError, InvalidTokenError, decode_access_token
 from src.core.validators import normalizar_e_validar_protocolo
+from src.models.revoked_token import RevokedToken
 from src.models.usuario import Usuario
 
 # Extração de Bearer token HTTP
@@ -48,6 +49,21 @@ async def get_current_user(
 
     role = payload.get("role")
     user_id_raw = payload.get("id")
+
+    # FND-10: verificar blacklist de JTI (tokens revogados por logout)
+    jti = payload.get("jti")
+    if jti:
+        revogado = await db.execute(select(RevokedToken).where(RevokedToken.jti == jti))
+        if revogado.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "sucesso": False,
+                    "mensagem": "Sessão encerrada. Efetue login novamente.",
+                },
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
     if role in ("POWER_USER", "ANALISTA", "AUXILIAR") and user_id_raw:
         try:
             uid = uuid.UUID(str(user_id_raw))

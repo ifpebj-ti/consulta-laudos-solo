@@ -164,8 +164,19 @@ def test_concorrencia_processar_analise(token_analista: str) -> None:
 
 
 def test_concorrencia_homologar_laudo(token_analista: str) -> None:
+    """
+    FND-13 (auto-homologação bloqueada): o analista que processou não pode homologar.
+    Usamos um token de POWER_USER para a homologação, que não está sujeito a esse bloqueio.
+    """
     protocolo = f"CONC-HOMO-{uuid.uuid4().hex[:8].upper()}"
-    headers = {"Authorization": f"Bearer {token_analista}"}
+    headers_analista = {"Authorization": f"Bearer {token_analista}"}
+    # Token de outro perfil (POWER_USER) para homologar — FND-13 não bloqueia PU
+    token_pu = create_access_token(
+        "poweruser@local",
+        "POWER_USER",
+        extra_claims={"nome": "PowerUser Concorrencia"},
+    )
+    headers_pu = {"Authorization": f"Bearer {token_pu}"}
 
     async def _run() -> None:
         transport = ASGITransport(app=app)
@@ -173,7 +184,9 @@ def test_concorrencia_homologar_laudo(token_analista: str) -> None:
             transport=transport, base_url="http://test"
         ) as client:
             criacao = await client.post(
-                "/api/laudos", json=_payload_novo_laudo(protocolo), headers=headers
+                "/api/laudos",
+                json=_payload_novo_laudo(protocolo),
+                headers=headers_analista,
             )
             assert criacao.status_code == 201
             versao_inicial = criacao.json()["dados"]["versao"]
@@ -181,7 +194,7 @@ def test_concorrencia_homologar_laudo(token_analista: str) -> None:
             proc = await client.post(
                 f"/api/laudos/{protocolo}/analise/processar",
                 json=_payload_processar(versao_inicial),
-                headers=headers,
+                headers=headers_analista,
             )
             assert proc.status_code == 200
             versao_proc = proc.json()["dados"]["novaVersao"]
@@ -191,7 +204,7 @@ def test_concorrencia_homologar_laudo(token_analista: str) -> None:
                     client.post(
                         f"/api/laudos/{protocolo}/homologar",
                         json={"versaoEsperada": versao_proc},
-                        headers=headers,
+                        headers=headers_pu,
                     )
                     for _ in range(3)
                 ]
