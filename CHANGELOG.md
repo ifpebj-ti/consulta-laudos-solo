@@ -12,6 +12,28 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
   Não edite à mão a versão em andamento. Veja docs/conventions/RELEASES.md.
 -->
 
+## [0.2.13](https://github.com/ifpebj-ti/consulta-laudos-solo/compare/consulta-laudos-solo-v0.2.12...consulta-laudos-solo-v0.2.13) (2026-12-17)
+
+
+### Features
+
+* **backend:** logs estruturados em JSON com request_id, ip e role ([2ed9e78](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/2ed9e78f6f6e48953005ad5388854df953437b2e))
+
+
+### Bug Fixes
+
+* **backend:** allowlist de dominio institucional e paginacao com offset (FND-20, FND-21) ([1df7b8a](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/1df7b8abe6efd4b1db09e05fdf60a5556d9fd7a1))
+* **backend:** bloquear auto-homologacao e auditar escrita cruzada do PowerUser (FND-13, FND-04) ([d00e624](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/d00e62403eac5511cc6d9acfb4b316dc3393dd9c))
+* **backend:** contencao de sessao com logout revogavel e token curto para PowerUser (FND-10) ([238ee16](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/238ee165c773b63effb95ac5d655769a4c739f11))
+* **backend:** mascarar CPF e remover campos internos da listagem de laudos (FND-07, FND-22) ([c4acbe9](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/c4acbe9a815bac450200f766073ba4499d367d2c))
+* **backend:** soft-delete com motivo para desativacao de contas (FND-08) ([d1ac2b3](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/d1ac2b343a858f8b186a873e88372be35448bfab))
+* **docker:** atualizar passwd/login e pip para versoes corrigidas (CVE-2026-150246, CVEs do pip) ([76d766b](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/76d766b55394da83521f3ec8f0b2cea5a2e0a56f))
+* **docker:** elevar setuptools para versao corrigida (&gt;=83.0) ([2948e42](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/2948e42a892f05ed6d189b332bcbbef01f4f7abe))
+* **docker:** force-reinstall setuptools&gt;=84.1 apos COPY e instalar no builder com prefixo ([85b7960](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/85b7960870dc0827b0d4a6fdca04d38030883cf8))
+* **docker:** remover dist-info de setuptools 70.x apos COPY do builder ([05db464](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/05db464dee2886233abb98fd935099b53e33579e))
+* **docker:** sobrescrever setuptools 70.3.0 da base apos COPY do builder (CVE-2025-47273) ([784f954](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/784f95408b380ed2dacf47a8f015a32e2d518d31))
+* **security:** FNDs remanescentes (04, 07, 08, 10, 13, 20, 21, 22) e pendências U2 ([d28db7f](https://github.com/ifpebj-ti/consulta-laudos-solo/commit/d28db7fbd35ee7aad17cc1b0e412db0f211614f5))
+
 ## [0.2.12](https://github.com/ifpebj-ti/consulta-laudos-solo/compare/consulta-laudos-solo-v0.2.11...consulta-laudos-solo-v0.2.12) (2026-12-15)
 
 
