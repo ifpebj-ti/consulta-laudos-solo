@@ -8,8 +8,11 @@ WORKDIR /app
 
 COPY requirements.txt .
 
-RUN pip install --upgrade "pip>=26.2" "setuptools>=83.0" && \
-    pip install --prefix=/install --no-cache-dir -r requirements.txt
+RUN pip install --upgrade "pip>=26.2" "setuptools>=84.1" wheel && \
+    pip install --prefix=/install --no-cache-dir -r requirements.txt && \
+    rm -rf /install/lib/python3.12/site-packages/setuptools* \
+           /install/lib/python3.12/site-packages/wheel* \
+           /install/lib/python3.12/site-packages/pkg_resources*
 
 # ============================================================================
 # Stage 2 - Runtime
@@ -30,12 +33,19 @@ RUN apt-get update && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-# CVEs no pip/setuptools do distro (Trivy): substitui pelas versões corrigidas.
-RUN pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=83.0" && pip --version
+# CVEs no pip/setuptools/wheel do distro (Trivy): instala versões corrigidas por cima
+# das cópias herdados da base e do estágio builder (que empacotava setuptools 70.3.0).
+RUN pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=84.1" wheel && \
+    pip --version && python -c "import setuptools, sys; print('setuptools', setuptools.__version__, setuptools.__file__)"
 
 WORKDIR /app
 
 COPY --from=builder /install /usr/local
+
+# O COPY acima pode trazer setuptools/wheel antigos do builder.
+# Sobrescreve com versões sem CVEs corrigíveis (detectados pelo Trivy).
+RUN pip install --no-cache-dir --upgrade "setuptools>=84.1" && \
+    pip show setuptools | grep -E '^Version|^Location'
 
 COPY . .
 
