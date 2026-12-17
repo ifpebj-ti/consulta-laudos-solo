@@ -8,7 +8,7 @@ WORKDIR /app
 
 COPY requirements.txt .
 
-RUN pip install --upgrade "pip>=26.2" && \
+RUN pip install --upgrade "pip>=26.2" "setuptools>=83.0" && \
     pip install --prefix=/install --no-cache-dir -r requirements.txt
 
 # ============================================================================
@@ -30,8 +30,8 @@ RUN apt-get update && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-# CVEs no pip do distro (Trivy): substitui o pip herdados da base pelo mais novo.
-RUN pip install --no-cache-dir --upgrade "pip>=26.2" && pip --version
+# CVEs no pip/setuptools do distro (Trivy): substitui pelas versões corrigidas.
+RUN pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=83.0" && pip --version
 
 WORKDIR /app
 
