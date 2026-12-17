@@ -2,7 +2,7 @@
 # Stage 1 - Dependencies
 # ============================================================================
 
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ RUN pip install --upgrade "pip>=26.2" && \
 # Stage 2 - Runtime
 # ============================================================================
 
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
