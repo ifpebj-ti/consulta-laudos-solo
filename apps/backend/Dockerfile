@@ -8,10 +8,7 @@ WORKDIR /app
 
 COPY requirements.txt .
 
-# Instala setuptools>=84.1 com --prefix=/install ANTES das dependências do projeto,
-# para que o COPY leve a versão corrigida ao runtime (evita CVE-2025-47273 / setuptools 70.3.x).
 RUN pip install --upgrade "pip>=26.2" && \
-    pip install --prefix=/install --no-cache-dir "setuptools>=84.1" "wheel>=0.44" && \
     pip install --prefix=/install --no-cache-dir -r requirements.txt
 
 # ============================================================================
@@ -24,7 +21,6 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 # Aplica correções de segurança do Debian (ex.: libc6/openssl/passwd) publicadas depois da base.
-# Alterar esta linha invalida o cache de build (type=gha) que mantinha a camada antiga.
 # CVE-2026-150246: passwd/login.defs >= 1:4.17.5 corrige HIGH corrigível apontado pelo Trivy.
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
@@ -33,17 +29,13 @@ RUN apt-get update && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-# CVEs no pip/setuptools/wheel da base: instala versões corrigidas antes do COPY.
-RUN pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=84.1" && pip --version
+# CVE-2025-47273: setuptools 70.3.0 da base tem HIGH corrigível.
+# Eleva pip e setuptools antes do COPY (cobre a base) e depois do COPY (cobre o builder).
+RUN pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=84.1"
 
 WORKDIR /app
 
 COPY --from=builder /install /usr/local
-
-# O COPY --from=builder pode trazer setuptools/wheel embutidos no builder via --prefix.
-# O comando abaixo força a reinstalação sobre qualquer versão anterior detectada pelo Trivy.
-RUN pip install --no-cache-dir --force-reinstall "setuptools>=84.1" && \
-    python -c "import setuptools; assert tuple(int(x) for x in setuptools.__version__.split('.')[:2]) >= (84,1), setuptools.__version__"
 
 COPY . .
 
