@@ -108,24 +108,26 @@ jobs:
           path: apps/backend/coverage.xml
           retention-days: 30
 
-      - name: Gerar badge JSON de cobertura do backend
-        if: github.ref == 'refs/heads/main'
-        run: |
-          PCT=$(python -c "
-          import xml.etree.ElementTree as ET
-          t = ET.parse('apps/backend/coverage.xml').getroot()
-          print(round(float(t.attrib.get('line-rate','0'))*100,1))
-          ")
-          COLOR=$(python -c "v=$PCT; print('brightgreen' if v>=80 else 'yellow' if v>=70 else 'red')")
-          mkdir -p .github/badges
-          cat > .github/badges/coverage-backend.json <<EOF
-          {"schemaVersion":1,"label":"cobertura backend","message":"${PCT}%","color":"${COLOR}"}
-          EOF
-          git config user.email "actions@github.com"
-          git config user.name "github-actions"
-          git add .github/badges/coverage-backend.json
-          git diff --cached --quiet || git commit -m "chore(ci): atualizar badge de cobertura [skip ci]"
-          git push
+  upload-coverage:
+    needs: test-and-lint
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download Backend Coverage Report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: backend-coverage-report
+          path: coverage
+
+      - name: Upload Backend Coverage to Codecov
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
+        with:
+          files: coverage/coverage.xml
+          use_oidc: true
 
   # ==========================================================================
   # SAST - Semgrep (bloqueante)
