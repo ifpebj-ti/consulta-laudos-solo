@@ -33,11 +33,11 @@ function renderizar(rotaInicial: string, sessao?: object) {
         <Routes>
           <Route path="/" element={<p>Início</p>} />
           <Route path="/cliente" element={<ConsultaLaudoPage />} />
-          <Route element={<ProtectedRoute perfil="CLIENTE" redirectTo="/cliente" />}>
+          <Route element={<ProtectedRoute perfil={['CLIENTE', 'POWER_USER']} redirectTo="/cliente" />}>
             <Route path="/cliente/laudo" element={<LaudoDetalhePage />} />
           </Route>
           <Route path="/analista/login" element={<p>Login do analista</p>} />
-          <Route element={<ProtectedRoute perfil="ANALISTA" redirectTo="/analista/login" />}>
+          <Route element={<ProtectedRoute perfil={['ANALISTA', 'POWER_USER']} redirectTo="/analista/login" />}>
             <Route path="/analista" element={<p>Painel</p>} />
           </Route>
           <Route path="*" element={<NaoEncontradoPage />} />
@@ -74,6 +74,46 @@ describe('rotas', () => {
     renderizar('/analista', { token: tokenComExpiracao(-10), role: 'ANALISTA' });
     expect(screen.getByText('Login do analista')).toBeInTheDocument();
     expect(sessionStorage.getItem('consulta-laudos-solo:auth')).toBeNull();
+  });
+
+  it('permite que POWER_USER acesse /analista e /cliente/laudo com seletor e carregamento de laudo', async () => {
+    const viewAnalista = renderizar('/analista', {
+      token: tokenComExpiracao(600),
+      role: 'POWER_USER',
+      nome: 'Administrador',
+    });
+    expect(screen.getByText('Painel')).toBeInTheDocument();
+    viewAnalista.unmount();
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const texto = String(url);
+      if (texto.endsWith('/laudos')) {
+        return respostaJson({
+          sucesso: true,
+          dados: [
+            {
+              protocolo: '20101.2306',
+              cpfCliente: '52998224725',
+              solicitante: 'João da Silva',
+              propriedade: 'Fazenda Boa Vista',
+              status: 'CONCLUIDO',
+              versao: 1,
+              criadoEm: '2026-09-01T10:00:00Z',
+            },
+          ],
+        });
+      }
+      return respostaJson({ sucesso: true, laudo: LAUDO });
+    });
+
+    renderizar('/cliente/laudo?protocolo=20101.2306', {
+      token: tokenComExpiracao(600),
+      role: 'POWER_USER',
+      nome: 'Administrador',
+    });
+
+    expect(await screen.findByText('João da Silva')).toBeInTheDocument();
+    expect(screen.getByLabelText('Selecionar laudo para visualizar como cliente')).toBeInTheDocument();
   });
 });
 

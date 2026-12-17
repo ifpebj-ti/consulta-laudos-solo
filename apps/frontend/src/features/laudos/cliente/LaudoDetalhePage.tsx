@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/layout/Footer';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { CarregandoPagina } from '@/components/feedback/CarregandoPagina';
 import { useAuth } from '@/context/AuthContext';
+import { analiseService } from '@/services/analiseService';
+import { ApiError } from '@/services/apiClient';
 import { classificarFalhaPdf, laudoService, type FalhaPdf } from '@/services/laudoService';
 import { LinhasVelocidade } from '@/features/home/LayoutEntrada';
 import { useTituloPagina } from '@/hooks/useTituloPagina';
@@ -93,6 +96,17 @@ function PainelSituacao({ laudo, status }: { laudo: LaudoDetalhe; status: InfoSt
 export function LaudoDetalhePage() {
   const { session, atualizarLaudo } = useAuth();
   const online = useConexao();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isPowerUser = session?.role === 'POWER_USER';
+  const protocoloUrl = (searchParams.get('protocolo') ?? '').trim();
+
+  const [laudoAdmin, setLaudoAdmin] = useState<LaudoDetalhe | null>(null);
+  const [listaProtocolos, setListaProtocolos] = useState<Array<{ protocolo: string; solicitante: string; status: string }>>([]);
+  const [carregandoAdmin, setCarregandoAdmin] = useState(false);
+  const [erroAdmin, setErroAdmin] = useState<string | null>(null);
+  const [protocoloBusca, setProtocoloBusca] = useState(protocoloUrl);
+  const [tentativaAdmin, setTentativaAdmin] = useState(0);
+
   const [estadoPdf, setEstadoPdf] = useState<EstadoPdf>({ tipo: 'ocioso' });
   const [copiado, setCopiado] = useState(false);
   const [falhaSaindo, setFalhaSaindo] = useState<FalhaPdf | null>(null);
@@ -100,11 +114,67 @@ export function LaudoDetalhePage() {
   const controladorRef = useRef<AbortController | null>(null);
   const baixandoRef = useRef(false);
   const avisoPdfRef = useRef<HTMLDivElement>(null);
-  const laudo = session?.laudo;
+  const laudo = isPowerUser ? laudoAdmin : session?.laudo;
   const status = infoStatusLaudo(laudo?.status);
   const pdfLiberado = status.categoria === 'emitido' && laudo?.temPdfDisponivel === true;
   const [pdfLiberadoAnterior, setPdfLiberadoAnterior] = useState(pdfLiberado);
-  useTituloPagina(laudo ? `Laudo ${laudo.protocolo}` : 'Laudo');
+  useTituloPagina(laudo ? `Laudo ${laudo.protocolo}` : 'Portal do Cliente · Laudo');
+
+  useEffect(() => {
+    setProtocoloBusca(protocoloUrl);
+  }, [protocoloUrl]);
+
+  useEffect(() => {
+    if (!isPowerUser || !session?.token) return;
+    const controlador = new AbortController();
+    analiseService
+      .listarAmostras(session.token)
+      .then((res) => {
+        if (!controlador.signal.aborted && res.sucesso && Array.isArray(res.dados)) {
+          setListaProtocolos(
+            res.dados.map((item) => ({
+              protocolo: item.protocolo,
+              solicitante: item.solicitante,
+              status: item.status,
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => controlador.abort();
+  }, [isPowerUser, session?.token]);
+
+  useEffect(() => {
+    if (!isPowerUser || !session?.token) return;
+    if (!protocoloUrl) {
+      setLaudoAdmin(null);
+      setErroAdmin(null);
+      setCarregandoAdmin(false);
+      return;
+    }
+    const controlador = new AbortController();
+    setCarregandoAdmin(true);
+    setErroAdmin(null);
+    laudoService
+      .consultarSituacao(protocoloUrl, session.token, controlador.signal)
+      .then((res) => {
+        if (!controlador.signal.aborted) {
+          setLaudoAdmin(res.laudo);
+          setEstadoPdf({ tipo: 'ocioso' });
+        }
+      })
+      .catch((erro: unknown) => {
+        if (erro instanceof ApiError && erro.foiCancelada) return;
+        if (!controlador.signal.aborted) {
+          setLaudoAdmin(null);
+          setErroAdmin(erro instanceof ApiError ? erro.message : 'Não foi possível carregar o laudo informado.');
+        }
+      })
+      .finally(() => {
+        if (!controlador.signal.aborted) setCarregandoAdmin(false);
+      });
+    return () => controlador.abort();
+  }, [isPowerUser, session?.token, protocoloUrl, tentativaAdmin]);
 
   if (pdfLiberado !== pdfLiberadoAnterior) {
     setPdfLiberadoAnterior(pdfLiberado);
@@ -122,7 +192,7 @@ export function LaudoDetalhePage() {
     token: session?.token ?? '',
     emAndamento:
       status.categoria === 'aguardando' || status.categoria === 'andamento' || (status.categoria === 'emitido' && !pdfLiberado),
-    onAtualizado: atualizarLaudo,
+    onAtualizado: isPowerUser ? setLaudoAdmin : atualizarLaudo,
   });
 
   useEffect(() => () => controladorRef.current?.abort(), []);
@@ -148,7 +218,94 @@ export function LaudoDetalhePage() {
     return () => window.clearTimeout(temporizador);
   }, [copiado]);
 
-  if (!session || !laudo) {
+  if (!session || (!isPowerUser && !laudo)) {
+    return <Navigate to="/cliente" replace />;
+  }
+
+  function aoSelecionarProtocolo(proximo: string) {
+    const limpo = proximo.trim();
+    if (!limpo) {
+      setSearchParams({});
+      return;
+    }
+    setSearchParams({ protocolo: limpo });
+  }
+
+  function aoBuscarProtocoloAdmin(evento: FormEvent) {
+    evento.preventDefault();
+    aoSelecionarProtocolo(protocoloBusca);
+  }
+
+  const barraSeletorAdmin = isPowerUser ? (
+    <section className="detalhe-seletor-admin" aria-label="Seleção administrativa de laudo">
+      <div className="detalhe-seletor-admin__linha">
+        {listaProtocolos.length > 0 && (
+          <label className="detalhe-seletor-admin__campo">
+            <span>Amostras cadastradas</span>
+            <select
+              aria-label="Selecionar laudo para visualizar como cliente"
+              value={protocoloUrl}
+              onChange={(e) => aoSelecionarProtocolo(e.target.value)}
+            >
+              <option value="">Escolha um protocolo…</option>
+              {listaProtocolos.map((item) => (
+                <option key={item.protocolo} value={item.protocolo}>
+                  {item.protocolo} — {item.solicitante} ({item.status})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <form className="detalhe-seletor-admin__busca" onSubmit={aoBuscarProtocoloAdmin}>
+          <label className="detalhe-seletor-admin__campo">
+            <span>Consultar protocolo direto</span>
+            <input
+              type="text"
+              placeholder="Ex.: LAB-2026-0142"
+              value={protocoloBusca}
+              onChange={(e) => setProtocoloBusca(e.target.value)}
+            />
+          </label>
+          <Button type="submit" variant="ghost">
+            Abrir laudo
+          </Button>
+        </form>
+      </div>
+    </section>
+  ) : null;
+
+  if (isPowerUser && !laudo) {
+    return (
+      <div className="painel-min painel-min--cliente">
+        <LinhasVelocidade className="painel-min__velocidade" />
+        <Navbar titulo="Portal do Cliente" />
+        <main id="conteudo" className="page-container cliente-shell" tabIndex={-1}>
+          {barraSeletorAdmin}
+          {carregandoAdmin ? (
+            <CarregandoPagina rotulo="Carregando laudo…" />
+          ) : erroAdmin ? (
+            <div className="estado-bloco estado-bloco--erro" role="alert">
+              <strong className="estado-bloco__titulo">Não foi possível carregar o laudo</strong>
+              {erroAdmin}
+              <div className="estado-bloco__acoes">
+                <button type="button" className="link-acao" onClick={() => setTentativaAdmin((n) => n + 1)}>
+                  Tentar novamente
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="estado-bloco estado-bloco--info">
+              <strong className="estado-bloco__titulo">Visualização do Portal do Cliente</strong>
+              Selecione uma amostra cadastrada acima ou informe um protocolo para visualizar o acompanhamento e baixar o PDF como cliente.
+            </div>
+          )}
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (!laudo) {
     return <Navigate to="/cliente" replace />;
   }
 
@@ -345,6 +502,7 @@ export function LaudoDetalhePage() {
       <LinhasVelocidade className="painel-min__velocidade" />
       <Navbar titulo="Portal do Cliente" />
       <main id="conteudo" className="page-container cliente-shell" tabIndex={-1}>
+        {barraSeletorAdmin}
         <div className="detalhe-cabecalho">
           <div className="detalhe-cabecalho__topo">
             <div>

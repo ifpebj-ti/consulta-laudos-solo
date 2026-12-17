@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { CarregandoPagina } from '@/components/feedback/CarregandoPagina';
 import { useAuth } from '@/context/AuthContext';
 import { useAnalista } from '@/context/AnalistaContext';
-import { analiseService, type AmostraMetadata } from '@/services/analiseService';
+import { analiseService, type AmostraMetadata, type ProcessarAnaliseApiResponse } from '@/services/analiseService';
 import { ApiError, ehConflitoDeVersao } from '@/services/apiClient';
 import { numeroOuNulo, respostaInvalida } from '@/services/respostasApi';
 import { montarDados } from './dadosAnaliseApi';
@@ -60,6 +60,7 @@ export function AnaliseLaudoPage() {
   const [versao, setVersao] = useState<number>(1);
   const [statusServidor, setStatusServidor] = useState<string>('EM_ANALISE');
   const [amostraInfo, setAmostraInfo] = useState<AmostraMetadata | null>(null);
+  const [calculosOficiais, setCalculosOficiais] = useState<ProcessarAnaliseApiResponse['dados']['calculosOficiais'] | null>(null);
   const [estadoCarga, setEstadoCarga] = useState<EstadoCarga>({ tipo: 'carregando' });
   const [tentativaCarga, setTentativaCarga] = useState(0);
 
@@ -119,6 +120,7 @@ export function AnaliseLaudoPage() {
         setVersao(numeroOuNulo(res.dados.versao) ?? 1);
         setStatusServidor(typeof res.dados.status === 'string' ? res.dados.status : '');
         setAmostraInfo(res.dados.amostra ?? null);
+        setCalculosOficiais(null);
         setDados(carregados);
         if (identificacaoRef.current) atualizarAmostraAtual(carregados);
         ultimoDadosSalvosRef.current = JSON.stringify(carregados);
@@ -230,6 +232,7 @@ export function AnaliseLaudoPage() {
   }
 
   function handleDadosChange(proximo: DadosAnalise) {
+    setCalculosOficiais(null);
     setErrosCampos((atual) => {
       if (!atual.tfsa && !atual.calibracao) return atual;
       const restante = { ...atual };
@@ -292,6 +295,7 @@ export function AnaliseLaudoPage() {
       const confirmado = respostaDeEscrita(res);
       setVersao(confirmado.versao);
       setStatusServidor(confirmado.status);
+      setCalculosOficiais(res?.dados?.calculosOficiais ?? null);
       setStatusSalvamento('salvo');
       ultimoDadosSalvosRef.current = JSON.stringify(dados);
       pendenteRef.current = null;
@@ -439,11 +443,12 @@ export function AnaliseLaudoPage() {
     return (
       <HomologacaoView
         dados={dados}
+        calculosOficiais={calculosOficiais}
         responsavel={amostraInfo?.responsavelNome ?? session?.responsavelNome ?? session?.nome ?? ''}
         crea={amostraInfo?.responsavelCrea ?? session?.responsavelCrea ?? session?.crea ?? ''}
         jaLiberado={laudoConcluido}
         processada={statusServidor === 'AGUARDANDO_HOMOLOGACAO' || laudoConcluido}
-        podeHomologar={session?.role === 'ANALISTA'}
+        podeHomologar={session?.role === 'ANALISTA' || session?.role === 'POWER_USER'}
         onVoltarParaEdicao={() => irParaAba('registro')}
         onHomologar={handleHomologar}
       />
@@ -504,6 +509,15 @@ export function AnaliseLaudoPage() {
           {aba === 'homologacao' && !laudoConcluido && estadoCarga.tipo === 'pronto' && (
             <button type="button" className="subnav__btn" onClick={() => irParaAba('registro')}>
               &larr; Voltar para Registrar Dados
+            </button>
+          )}
+          {session?.role === 'POWER_USER' && protocoloAlvo && (
+            <button
+              type="button"
+              className="subnav__btn"
+              onClick={() => navigate(`/cliente/laudo?protocolo=${encodeURIComponent(protocoloAlvo)}`)}
+            >
+              Visualizar no Portal do Cliente
             </button>
           )}
         </nav>

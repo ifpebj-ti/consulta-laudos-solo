@@ -4,7 +4,7 @@ from pydantic import ValidationError
 from src.core.config import DEV_JWT_SECRET_KEY, Settings
 
 SEGREDO_FORTE = "s" * 48
-ORIGENS = ["https://laudos.exemplo.br"]
+ORIGENS = ["https://geoforms.tech"]
 
 
 def criar(**valores) -> Settings:
@@ -14,6 +14,19 @@ def criar(**valores) -> Settings:
 def test_dev_aceita_defaults():
     cfg = criar(ENVIRONMENT="dev")
     assert cfg.ENABLE_MOCK_AUTH is True
+    assert cfg.SEED_MOCK_DATA is False
+
+
+@pytest.mark.parametrize("ambiente", ["production", "staging"])
+def test_ambientes_seguros_rejeitam_seed_mock_data(ambiente):
+    with pytest.raises(ValidationError, match="SEED_MOCK_DATA"):
+        criar(
+            ENVIRONMENT=ambiente,
+            ENABLE_MOCK_AUTH=False,
+            SEED_MOCK_DATA=True,
+            JWT_SECRET_KEY=SEGREDO_FORTE,
+            CORS_ALLOWED_ORIGINS=ORIGENS,
+        )
 
 
 @pytest.mark.parametrize("ambiente", ["production", "staging"])
@@ -39,6 +52,7 @@ def test_producao_valida_com_configuracao_correta():
         ENABLE_MOCK_AUTH=False,
         JWT_SECRET_KEY=SEGREDO_FORTE,
         CORS_ALLOWED_ORIGINS=ORIGENS,
+        ANALISTAS_DOMINIOS_PERMITIDOS=["ifpe.edu.br"],
     )
     assert cfg.ENVIRONMENT == "production"
     assert cfg.cors_origins == ORIGENS

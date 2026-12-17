@@ -528,3 +528,48 @@
     display: none;
   }
 }
+
+.painel-min--cliente .detalhe-seletor-admin {
+  margin-bottom: calc(var(--u) * 4);
+  padding: calc(var(--u) * 2.5);
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid var(--filete);
+}
+
+.painel-min--cliente .detalhe-seletor-admin__linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: calc(var(--u) * 2);
+}
+
+.painel-min--cliente .detalhe-seletor-admin__busca {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: calc(var(--u) * 1.5);
+  flex: 1 1 260px;
+}
+
+.painel-min--cliente .detalhe-seletor-admin__campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 220px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cinza);
+}
+
+.painel-min--cliente .detalhe-seletor-admin__campo select,
+.painel-min--cliente .detalhe-seletor-admin__campo input {
+  width: 100%;
+  padding: 8px 10px;
+  font-family: var(--fonte);
+  font-size: 13.5px;
+  color: var(--texto);
+  background: #fff;
+  border: 1px solid var(--filete);
+}

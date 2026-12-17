@@ -234,10 +234,12 @@ function CartaoBloco({
   cartao,
   mostrarPrazo,
   onAbrir,
+  onVerComoCliente,
 }: {
   cartao: CartaoAmostra;
   mostrarPrazo: boolean;
   onAbrir?: () => void;
+  onVerComoCliente?: () => void;
 }) {
   const [copiado, setCopiado] = useState(false);
   const urgencia = mostrarPrazo ? urgenciaPrazo(cartao.prazo) : null;
@@ -277,15 +279,31 @@ function CartaoBloco({
       <div className="dashboard-bloco__topo" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
         <strong>{cartao.protocolo || 'Sem protocolo'}</strong>
         {cartao.protocolo && (
-          <button
-            type="button"
-            className="link-acao"
-            style={{ fontSize: '12px' }}
-            onClick={(e) => void copiarLink(e)}
-            title="Copiar link direto de consulta para o cliente"
-          >
-            {copiado ? 'Link copiado!' : 'Compartilhar'}
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {onVerComoCliente && (
+              <button
+                type="button"
+                className="link-acao"
+                style={{ fontSize: '12px' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onVerComoCliente();
+                }}
+                title="Abrir este laudo no Portal do Cliente"
+              >
+                Portal cliente
+              </button>
+            )}
+            <button
+              type="button"
+              className="link-acao"
+              style={{ fontSize: '12px' }}
+              onClick={(e) => void copiarLink(e)}
+              title="Copiar link direto de consulta para o cliente"
+            >
+              {copiado ? 'Link copiado!' : 'Compartilhar'}
+            </button>
+          </div>
         )}
       </div>
       <p className="dashboard-bloco__solicitante">{cartao.solicitante || 'Solicitante não informado'}</p>
@@ -352,6 +370,7 @@ export function AnalistaDashboardPage() {
   const listaHistorico = useListagemServidor(servidor, token, consultaHistorico);
 
   const isAnalistaPrincipal = session?.role === 'ANALISTA';
+  const isPowerUser = session?.role === 'POWER_USER';
   const [auxiliares, setAuxiliares] = useState<AuxiliarItem[]>([]);
   const [nomeAuxiliar, setNomeAuxiliar] = useState('');
   const [emailAuxiliar, setEmailAuxiliar] = useState('');
@@ -545,7 +564,9 @@ export function AnalistaDashboardPage() {
               Laboratório de Solos &middot;{' '}
               {session?.role === 'AUXILIAR'
                 ? `Auxiliar de ${session.responsavelNome || 'Analista'} (${session.responsavelCrea || 'CREA'})`
-                : `${session?.crea || 'Analista Principal'}`}
+                : isPowerUser
+                  ? 'Administração · Acesso Total'
+                  : `${session?.crea || 'Analista Principal'}`}
             </span>
             <h1>
               <span>Painel do</span> <span className="painel-min__destaque">Analista</span>
@@ -633,6 +654,9 @@ export function AnalistaDashboardPage() {
                     cartao={cartao}
                     mostrarPrazo
                     onAbrir={() => aoAbrirAmostra(cartao.protocolo)}
+                    onVerComoCliente={
+                      isPowerUser ? () => navigate(`/cliente/laudo?protocolo=${encodeURIComponent(cartao.protocolo)}`) : undefined
+                    }
                   />
                 ))}
               />
@@ -674,6 +698,9 @@ export function AnalistaDashboardPage() {
                     cartao={cartao}
                     mostrarPrazo={false}
                     onAbrir={() => aoAbrirAmostra(cartao.protocolo)}
+                    onVerComoCliente={
+                      isPowerUser ? () => navigate(`/cliente/laudo?protocolo=${encodeURIComponent(cartao.protocolo)}`) : undefined
+                    }
                   />
                 ))}
               />

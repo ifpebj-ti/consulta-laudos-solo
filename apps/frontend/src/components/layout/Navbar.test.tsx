@@ -52,4 +52,52 @@ describe('Navbar', () => {
 
     expect(screen.queryByLabelText('Versão da aplicação')).not.toBeInTheDocument();
   });
+
+  it('exibe links de acesso total apenas para POWER_USER sem expor texto PowerUser', () => {
+    sessionStorage.setItem(
+      CHAVE_AUTH,
+      JSON.stringify({
+        token: tokenComExpiracao(3600),
+        role: 'POWER_USER',
+        nome: 'Administrador',
+      }),
+    );
+
+    const viewPu = render(
+      <MemoryRouter initialEntries={['/power-user']}>
+        <AuthProvider>
+          <Navbar titulo="Administração" />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const nav = screen.getByRole('navigation', { name: 'Navegação administrativa' });
+    expect(nav).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Analistas' })).toHaveAttribute('href', '/power-user');
+    expect(screen.getByRole('link', { name: 'Painel Analista' })).toHaveAttribute('href', '/analista');
+    expect(screen.getByRole('link', { name: 'Portal Cliente' })).toHaveAttribute('href', '/cliente/laudo');
+    expect(screen.getByRole('link', { name: 'Consulta Pública' })).toHaveAttribute('href', '/cliente');
+    expect(screen.queryByText(/PowerUser/i)).not.toBeInTheDocument();
+
+    viewPu.unmount();
+
+    sessionStorage.setItem(
+      CHAVE_AUTH,
+      JSON.stringify({
+        token: tokenComExpiracao(3600),
+        role: 'ANALISTA',
+        nome: 'Carla Andrade',
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/analista']}>
+        <AuthProvider>
+          <Navbar titulo="Módulo do Analista" />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole('navigation', { name: 'Navegação administrativa' })).not.toBeInTheDocument();
+  });
 });

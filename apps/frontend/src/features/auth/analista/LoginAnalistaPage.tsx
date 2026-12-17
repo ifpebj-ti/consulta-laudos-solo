@@ -33,6 +33,13 @@ export function LoginAnalistaPage() {
   const [mostrarAcessoLocal, setMostrarAcessoLocal] = useState(false);
   const montadoRef = useRef(true);
   const destino = destinoAposLogin(location.state, '/analista', '/analista');
+  const destinoPowerUser = (() => {
+    for (const prefixo of ['/analista', '/power-user', '/cliente/laudo']) {
+      const encontrado = destinoAposLogin(location.state, prefixo, '');
+      if (encontrado) return encontrado;
+    }
+    return '/power-user';
+  })();
 
   useEffect(() => {
     montadoRef.current = true;
@@ -54,7 +61,7 @@ export function LoginAnalistaPage() {
     limparMotivoSaida();
     try {
       const role = await entrarComCredenciais(username, password);
-      navigate(role === 'POWER_USER' ? '/power-user' : destino, { replace: true });
+      navigate(role === 'POWER_USER' ? destinoPowerUser : destino, { replace: true });
     } catch (erro) {
       if (montadoRef.current) {
         setMensagemErro(erro instanceof ApiError ? erro.message : 'Usuário ou senha inválidos.');
@@ -71,20 +78,20 @@ export function LoginAnalistaPage() {
       limparMotivoSaida();
       try {
         const role = await entrarComGoogle(idToken);
-        navigate(role === 'POWER_USER' ? '/power-user' : destino, { replace: true });
+        navigate(role === 'POWER_USER' ? destinoPowerUser : destino, { replace: true });
       } catch (erro) {
         if (montadoRef.current) setMensagemErro(mensagemDeFalha(erro));
       } finally {
         if (montadoRef.current) setAutenticando(false);
       }
     },
-    [destino, entrarComGoogle, limparMotivoSaida, navigate],
+    [destino, destinoPowerUser, entrarComGoogle, limparMotivoSaida, navigate],
   );
 
   const { containerRef, erro: erroGoogle, tentarNovamente } = useGoogleIdentity(GOOGLE_CLIENT_ID, aoReceberCredencial);
 
   if (session && !tokenExpirado(session.token)) {
-    if (session.role === 'POWER_USER') return <Navigate to="/power-user" replace />;
+    if (session.role === 'POWER_USER') return <Navigate to={destinoPowerUser} replace />;
     if (session.role === 'ANALISTA' || session.role === 'AUXILIAR') return <Navigate to={destino} replace />;
   }
 

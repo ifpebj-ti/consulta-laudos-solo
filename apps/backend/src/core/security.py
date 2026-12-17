@@ -70,11 +70,12 @@ def create_access_token(
     if expires_delta:
         expire = now + expires_delta
     else:
-        hours = (
-            settings.JWT_EXPIRATION_ANALISTA_HOURS
-            if role in ("ANALISTA", "AUXILIAR", "POWER_USER")
-            else settings.JWT_EXPIRATION_CLIENTE_HOURS
-        )
+        if role == "POWER_USER":
+            hours = settings.JWT_EXPIRATION_POWERUSER_HOURS
+        elif role in ("ANALISTA", "AUXILIAR"):
+            hours = settings.JWT_EXPIRATION_ANALISTA_HOURS
+        else:
+            hours = settings.JWT_EXPIRATION_CLIENTE_HOURS
         expire = now + timedelta(hours=hours)
 
     payload: dict[str, Any] = {

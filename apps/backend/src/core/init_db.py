@@ -1,6 +1,6 @@
 import logging
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 
 from src.core.config import settings
 from src.core.database import Base, async_engine, async_session_factory
@@ -89,10 +89,23 @@ AMOSTRAS_SEED = [
 ]
 
 
+def _garantir_colunas_bancada(sync_conn) -> None:
+    colunas = {c["name"] for c in inspect(sync_conn).get_columns("analises_bancada")}
+    if "fosforo_fator_diluicao" not in colunas:
+        sync_conn.execute(
+            text("ALTER TABLE analises_bancada ADD COLUMN fosforo_fator_diluicao FLOAT")
+        )
+    if "h_al_fator" not in colunas:
+        sync_conn.execute(
+            text("ALTER TABLE analises_bancada ADD COLUMN h_al_fator FLOAT")
+        )
+
+
 async def init_db():
     """Cria tabelas no banco de dados e semeia usuários e amostras padrão caso não existam."""
     async with async_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_garantir_colunas_bancada)
 
     async with async_session_factory() as session:
         # 1. Seed do PowerUser local no banco de dados se configurado no ambiente
@@ -121,8 +134,12 @@ async def init_db():
                 "POWERUSER_PASSWORD não configurada; seed do PowerUser ignorado."
             )
 
-        # 2. Seed de analista dev quando em modo dev com mock habilitado
-        if settings.ENVIRONMENT == "dev" and settings.ENABLE_MOCK_AUTH:
+        # 2. Seed de analista dev apenas quando SEED_MOCK_DATA=True em modo dev com mock habilitado
+        if (
+            settings.SEED_MOCK_DATA
+            and settings.ENVIRONMENT == "dev"
+            and settings.ENABLE_MOCK_AUTH
+        ):
             stmt_dev = select(Usuario).where(
                 Usuario.email == DEV_ANALISTA_SEED["email"]
             )
@@ -138,8 +155,8 @@ async def init_db():
                 )
                 session.add(dev_analista)
 
-        # 3. Seed das amostras iniciais apenas fora de produção
-        if settings.ENVIRONMENT.lower() != "production":
+        # 3. Seed das amostras fictícias apenas quando explicitamente habilitado (SEED_MOCK_DATA=True) fora de produção
+        if settings.SEED_MOCK_DATA and settings.ENVIRONMENT.lower() != "production":
             for seed in AMOSTRAS_SEED:
                 stmt = select(Laudo).where(Laudo.protocolo == seed["protocolo"])
                 result = await session.execute(stmt)
