@@ -8,7 +8,7 @@ WORKDIR /app
 
 COPY requirements.txt .
 
-RUN pip install --upgrade pip && \
+RUN pip install --upgrade "pip>=26.2" && \
     pip install --prefix=/install --no-cache-dir -r requirements.txt
 
 # ============================================================================
@@ -20,13 +20,18 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
-# Aplica correções de segurança do Debian (ex.: libc6/openssl) publicadas depois da base.
-# Alterar esta linha invalida o cache de build (type=gha) que mantinha a camada antiga.
+# Aplica correções de segurança do Debian (ex.: libc6/openssl/passwd) publicadas depois da base.
+# CVE-2026-150246: passwd/login.defs >= 1:4.17.5 corrige HIGH corrigível apontado pelo Trivy.
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
-    apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin openssl libssl3t64 && \
+    apt-get install -y --no-install-recommends --only-upgrade \
+      libc6 libc-bin openssl libssl3t64 passwd login && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
+
+# CVE-2025-47273: setuptools 70.3.0 da base tem HIGH corrigível.
+# Eleva pip e setuptools antes do COPY (cobre a base) e depois do COPY (cobre o builder).
+RUN pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=84.1"
 
 WORKDIR /app
 

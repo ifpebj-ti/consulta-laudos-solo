@@ -321,15 +321,17 @@ def test_gestao_analistas_principais_e_auxiliares(client, monkeypatch):
     )
     assert res_intruso.status_code == 401
 
-    # 7. Remoção do auxiliar e do analista principal
-    res_del_aux = client.delete(
-        f"/api/usuarios/auxiliares/{aux_id}",
+    # 7. Desativação do auxiliar e do analista principal (soft-delete — FND-08)
+    res_del_aux = client.patch(
+        f"/api/usuarios/auxiliares/{aux_id}/desativar",
+        json={"motivo": "Teste automatizado — desativação de auxiliar"},
         headers={"Authorization": f"Bearer {token_ap}"},
     )
     assert res_del_aux.status_code == 200
 
-    res_del_ap = client.delete(
-        f"/api/usuarios/analistas/{ap_data['id']}",
+    res_del_ap = client.patch(
+        f"/api/usuarios/analistas/{ap_data['id']}/desativar",
+        json={"motivo": "Teste automatizado — desativação de analista"},
         headers={"Authorization": f"Bearer {token_pu}"},
     )
     assert res_del_ap.status_code == 200

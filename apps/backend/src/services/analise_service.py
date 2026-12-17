@@ -1,4 +1,4 @@
-import html
+﻿import html
 import math
 import re
 from datetime import datetime, timezone
@@ -56,6 +56,13 @@ from src.services.calculos_service import (
 )
 
 
+def _mascarar_cpf(cpf: str) -> str:
+    """Fallback local para mascarar CPF sem importar LaudoAuthService na camada de serviço."""
+    if len(cpf) != 11:
+        return "***.***.***-**"
+    return f"***.{cpf[3:6]}.{cpf[6:9]}-**"
+
+
 class AnaliseService:
     @staticmethod
     def _raise_conflito_concorrencia(mensagem: str | None = None) -> NoReturn:
@@ -90,10 +97,34 @@ class AnaliseService:
         return str(escopo).strip()
 
     @staticmethod
+    async def _get_laudo_simples(protocolo: str, db: AsyncSession) -> "Laudo | None":
+        """Busca leve do laudo (sem selectinload) para verificações de FND-04."""
+        from sqlalchemy import func, select
+
+        from src.models.laudo import Laudo as _Laudo
+
+        r = await db.execute(
+            select(_Laudo).where(func.upper(_Laudo.protocolo) == protocolo.upper())
+        )
+        return r.scalar_one_or_none()
+
+    @staticmethod
+    def _e_escrita_poweruser_cruzada(laudo: Laudo, usuario: dict[str, Any]) -> bool:
+        """Retorna True quando um PowerUser escreve num laudo de outro analista (FND-04)."""
+        if usuario.get("role") != "POWER_USER":
+            return False
+        escopo_pu = AnaliseService._obter_escopo_analista(usuario)
+        return bool(
+            laudo.analista_id and laudo.analista_id.strip().lower() != escopo_pu.lower()
+        )
+
+    @staticmethod
     def _validar_acesso_laudo(laudo: Laudo, usuario: dict[str, Any] | None) -> None:
         if not usuario:
             return
         if usuario.get("role") == "POWER_USER":
+            # FND-04: acesso permitido globalmente, mas registramos se for escrita cruzada.
+            # O registro em auditoria ocorre no caller (router) após a operação.
             return
         if not laudo.analista_id:
             raise HTTPException(
@@ -115,20 +146,21 @@ class AnaliseService:
 
     @staticmethod
     async def listar_laudos(
-        usuario: dict[str, Any], db: AsyncSession, limit: int = 200
+        usuario: dict[str, Any], db: AsyncSession, limit: int = 50, offset: int = 0
     ) -> ListarLaudosResponse:
         stmt = select(Laudo)
         if usuario.get("role") != "POWER_USER":
             escopo = AnaliseService._obter_escopo_analista(usuario)
             stmt = stmt.where(func.lower(Laudo.analista_id) == escopo.lower())
-        stmt = stmt.order_by(Laudo.criado_em.desc()).limit(limit)
+        stmt = stmt.order_by(Laudo.criado_em.desc()).offset(offset).limit(limit)
         res = await db.execute(stmt)
         laudos = list(res.scalars().all())
 
         dados = [
             LaudoResumoItemSchema(
                 protocolo=item.protocolo,
-                cpfCliente=item.cpf_cliente,
+                # FND-07: CPF mascarado — integral só no detalhe
+                cpfClienteMascarado=_mascarar_cpf(item.cpf_cliente),
                 solicitante=item.cliente_nome,
                 propriedade=item.propriedade,
                 localizacao=item.localizacao,
@@ -139,10 +171,9 @@ class AnaliseService:
                 dataRecebimento=item.data_recebimento,
                 tipoAnalise=item.tipo_analise,
                 culturaExistente=item.cultura_existente,
-                email=item.email_cliente,
-                telefone=item.telefone_cliente,
+                # FND-07: e-mail e telefone omitidos na listagem
                 status=item.status,
-                versao=item.versao,
+                # FND-22: versao e atualizadoPor removidos da listagem
                 criadoEm=item.criado_em.isoformat(),
                 responsavelNome=item.analista_nome,
                 responsavelCrea=item.analista_crea,
@@ -979,8 +1010,27 @@ class AnaliseService:
                 },
             )
 
-        agora = datetime.now(timezone.utc)
+        # FND-13: bloquear auto-homologacao — analista nao pode assinar o laudo que ele mesmo processou.
+        # POWER_USER eh registrado em auditoria (FND-04) mas nao bloqueado.
         analista_email = usuario.get("email") or usuario.get("sub") or "analista"
+        if usuario.get("role") != "POWER_USER":
+            ultimo_processador = laudo.atualizado_por or ""
+            if (
+                ultimo_processador
+                and ultimo_processador.strip().lower() == analista_email.strip().lower()
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={
+                        "sucesso": False,
+                        "mensagem": (
+                            "Auto-homologacao nao permitida: o analista que processou os calculos "
+                            "nao pode assinar o proprio laudo. Solicite a homologacao a outro responsavel."
+                        ),
+                        "codigoErro": "AUTO_HOMOLOGACAO_BLOQUEADA",
+                    },
+                )
+        agora = datetime.now(timezone.utc)
         responsavel_nome = (
             laudo.analista_nome
             or usuario.get("responsavelNome")

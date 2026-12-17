@@ -31,14 +31,17 @@ router = APIRouter(prefix="/laudos", tags=["Análises Laboratoriais"])
 @limiter.limit("60/minute")
 async def listar_laudos(
     request: Request,
-    limit: int = Query(default=200, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     user: dict = Depends(require_role(("ANALISTA", "AUXILIAR", "POWER_USER"))),
     db: AsyncSession = Depends(get_db),
 ):
     """
     Lista os laudos pertencentes ao Analista Principal (ou todos quando POWER_USER).
     """
-    resultado = await AnaliseService.listar_laudos(usuario=user, db=db, limit=limit)
+    resultado = await AnaliseService.listar_laudos(
+        usuario=user, db=db, limit=limit, offset=offset
+    )
     await registrar_auditoria(
         db=db,
         request=request,
@@ -125,6 +128,18 @@ async def salvar_rascunho(
         usuario=user,
         db=db,
     )
+    # FND-04: registrar se PowerUser escreveu no laudo de outro analista
+    laudo_atual = await AnaliseService._get_laudo_simples(protocolo, db)
+    if laudo_atual and AnaliseService._e_escrita_poweruser_cruzada(laudo_atual, user):
+        await registrar_auditoria(
+            db=db,
+            request=request,
+            acao=AuditAcao.LAUDO_ESCRITA_POWERUSER_CRUZADA,
+            entidade="laudo",
+            entidade_id=protocolo,
+            user=user,
+            detalhe=f"rascunho salvo em laudo de {laudo_atual.analista_id}",
+        )
     await registrar_auditoria(
         db=db,
         request=request,
@@ -199,6 +214,18 @@ async def homologar_laudo(
         usuario=user,
         db=db,
     )
+    # FND-04: registrar se PowerUser homologou laudo de outro analista
+    laudo_hom = await AnaliseService._get_laudo_simples(protocolo, db)
+    if laudo_hom and AnaliseService._e_escrita_poweruser_cruzada(laudo_hom, user):
+        await registrar_auditoria(
+            db=db,
+            request=request,
+            acao=AuditAcao.LAUDO_ESCRITA_POWERUSER_CRUZADA,
+            entidade="laudo",
+            entidade_id=protocolo,
+            user=user,
+            detalhe=f"homologado em laudo de {laudo_hom.analista_id}",
+        )
     await registrar_auditoria(
         db=db,
         request=request,

@@ -52,6 +52,7 @@ def test_producao_valida_com_configuracao_correta():
         ENABLE_MOCK_AUTH=False,
         JWT_SECRET_KEY=SEGREDO_FORTE,
         CORS_ALLOWED_ORIGINS=ORIGENS,
+        ANALISTAS_DOMINIOS_PERMITIDOS=["ifpe.edu.br"],
     )
     assert cfg.ENVIRONMENT == "production"
     assert cfg.cors_origins == ORIGENS

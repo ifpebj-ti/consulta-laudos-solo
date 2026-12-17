@@ -286,8 +286,14 @@ class CriarLaudoResponse(BaseModel):
 
 
 class LaudoResumoItemSchema(BaseModel):
+    """
+    FND-07: CPF mascarado por padrão em toda listagem.
+    FND-22: versao e atualizadoPor removidos do schema público — expostos apenas no detalhe.
+    """
+
     protocolo: str
-    cpfCliente: str
+    # FND-07: nunca retornar CPF integral na listagem
+    cpfClienteMascarado: str
     solicitante: str
     propriedade: str
     localizacao: str | None = None
@@ -298,10 +304,8 @@ class LaudoResumoItemSchema(BaseModel):
     dataRecebimento: str | None = None
     tipoAnalise: str | None = None
     culturaExistente: str | None = None
-    email: str | None = None
-    telefone: str | None = None
+    # FND-07: e-mail e telefone omitidos da listagem (acessíveis só no detalhe)
     status: str
-    versao: int
     criadoEm: str
     responsavelNome: str | None = None
     responsavelCrea: str | None = None
