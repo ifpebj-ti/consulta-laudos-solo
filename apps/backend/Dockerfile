@@ -33,9 +33,7 @@ WORKDIR /app
 
 COPY --from=builder /install /usr/local
 
-# CVE-2025-47273: setuptools 70.3.0 da base tem HIGH corrigível.
-# Eleva pip e setuptools antes do COPY (cobre a base) e depois do COPY (cobre o builder).
-RUN pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=84.1"
+RUN python -m pip install --no-cache-dir --upgrade --force-reinstall "setuptools>=78.1.1"
 
 COPY . .
 
