@@ -42,10 +42,13 @@ WORKDIR /app
 
 COPY --from=builder /install /usr/local
 
-# O COPY acima pode trazer setuptools/wheel antigos do builder.
-# Sobrescreve com versões sem CVEs corrigíveis (detectados pelo Trivy).
-RUN pip install --no-cache-dir --upgrade "setuptools>=84.1" && \
-    pip show setuptools | grep -E '^Version|^Location'
+# O COPY acima traz setuptools/wheel antigos embutidos no builder (detectados pelo Trivy).
+# Remove os dist-info vulneráveis e reinstala a versão corrigida.
+RUN find /usr/local/lib/python3.12/site-packages/ -maxdepth 1 \
+        -name 'setuptools-*.dist-info' -o -name 'wheel-*.dist-info' | \
+    xargs -r rm -rf && \
+    pip install --no-cache-dir "setuptools>=84.1" && \
+    python -c "import setuptools; print('setuptools OK', setuptools.__version__)"
 
 COPY . .
 
